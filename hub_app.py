@@ -25,8 +25,9 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 5
+VERSION = 6
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
+UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
 LAUNCHER = os.environ.get("MACRO_HUB_LAUNCHER", os.path.abspath(__file__))
 UPDATE_DIR = os.environ.get("MACRO_HUB_UPDATES", "")
@@ -331,31 +332,41 @@ elif sys.platform == "darwin":
     _declare("CFDataGetLength", ctypes.c_long, _ptr)
     _declare("CFDataGetBytePtr", _ptr, _ptr)
 
-    def roblox_area():
-        """Screen position of the game picture: x, y, width, height."""
-        owner = _ptr.in_dll(app, "kCGWindowOwnerName")
-        bounds = _ptr.in_dll(app, "kCGWindowBounds")
+    _declare("CFNumberGetValue", ctypes.c_bool, _ptr, ctypes.c_long, _ptr)
+
+    def _is_roblox(name):
+        return name in ("Roblox", "RobloxPlayer")
+
+    def _windows():
+        """Visible windows from front to back: (app name, layer, position)."""
+        keys = [_ptr.in_dll(app, "kCGWindow" + key) for key in ("OwnerName", "Layer", "Bounds")]
         windows = app.CGWindowListCopyWindowInfo(1 | 16, 0)
+        found = []
         if not windows:
-            return None
-        best = None
+            return found
         try:
             for index in range(app.CFArrayGetCount(windows)):
                 info = app.CFArrayGetValueAtIndex(windows, index)
-                name, rect = ctypes.create_string_buffer(256), CGRect()
-                title, box = app.CFDictionaryGetValue(info, owner), app.CFDictionaryGetValue(info, bounds)
-                if not title or not box:
+                title, number, box = (app.CFDictionaryGetValue(info, key) for key in keys)
+                if not title or not number or not box:
                     continue
+                name, layer, rect = ctypes.create_string_buffer(256), ctypes.c_int32(), CGRect()
                 app.CFStringGetCString(title, name, 256, 0x08000100)
+                app.CFNumberGetValue(number, 3, ctypes.byref(layer))
                 app.CGRectMakeWithDictionaryRepresentation(box, ctypes.byref(rect))
-                if name.value == b"Roblox" and rect.w > 200 and (not best or rect.w * rect.h > best.w * best.h):
-                    best = rect
+                found.append((name.value.decode("utf-8", "replace"), layer.value, rect))
         finally:
             app.CFRelease(windows)
-        if not best:
+        return found
+
+    def roblox_area():
+        """Screen position of the game picture: x, y, width, height."""
+        sizes = [rect for name, _, rect in _windows() if _is_roblox(name) and rect.w > 200]
+        if not sizes:
             return None
+        best = max(sizes, key=lambda rect: rect.w * rect.h)
         full = app.CGDisplayBounds(app.CGMainDisplayID())
-        bar = 0 if best.h >= full.h - 40 and best.w >= full.w else 28  # window title bar
+        bar = 0 if best.h >= full.h - 45 and best.w >= full.w else 28  # window title bar
         return int(best.x), int(best.y + bar), int(best.w), int(best.h - bar)
 
     def grab(x, y, w, h):
@@ -382,18 +393,23 @@ elif sys.platform == "darwin":
         return app.CGPreflightScreenCaptureAccess() or app.CGRequestScreenCaptureAccess()
 
     def hotkey_down(name):
-        return app.CGEventSourceKeyState(1, HOTKEYS[name])
+        return any(app.CGEventSourceKeyState(source, HOTKEYS[name]) for source in (0, 1))
 
     def roblox_in_front():
+        """The top ordinary window belongs to Roblox, or macOS says Roblox is the active app."""
+        for name, layer, rect in _windows():
+            if layer == 0 and rect.w > 200 and rect.h > 200:
+                if _is_roblox(name):
+                    return True
+                break
         try:
             front = subprocess.run(["lsappinfo", "front"], capture_output=True,
                                    text=True, timeout=3).stdout.strip()
-            info = subprocess.run(["lsappinfo", "info", "-only", "name", front],
+            info = subprocess.run(["lsappinfo", "info", "-only", "bundleid", front],
                                   capture_output=True, text=True, timeout=3).stdout
         except (OSError, subprocess.SubprocessError):
             return False
-        # Exact match: this app's own name also contains "Roblox".
-        return re.search(r'="Roblox"', info) is not None
+        return "com.roblox.robloxplayer" in info.lower()
 
     LOG_DIR = os.path.expanduser("~/Library/Logs/Roblox")
     AGENT = os.path.expanduser("~/Library/LaunchAgents/com.robloxmacrohub.app.plist")
@@ -510,6 +526,14 @@ class Updater(threading.Thread):
         if self.ready or not UPDATE_DIR:
             return
         self.message = "checking for updates"
+        # A link to the exact newest upload skips GitHub's five-minute cache.
+        global UPDATE_URL
+        try:
+            newest = fetch_json(UPDATE_API)["sha"]
+            if re.fullmatch(r"[0-9a-f]{40}", newest):
+                UPDATE_URL = re.sub(r"/[^/]+/$", f"/{newest}/", UPDATE_URL)
+        except (ValueError, KeyError, TypeError, OSError):
+            pass
         latest = json.loads(self.download("version.json"))
         if int(latest["version"]) <= VERSION or latest["sha256"] in self.rejected():
             self.message = "up to date"
@@ -923,7 +947,7 @@ class FischMacro:
     # Where the reel bar sits, as fractions of the game picture.
     LEFT, RIGHT, MIDDLE = 0.3016, 0.6985, 0.851
     FISH = (0x43, 0x4B, 0x5B)  # the thin fish marker
-    BITE_LIMIT = 60            # seconds before casting again
+    BITE_LIMIT = 25            # seconds before casting again
 
     def __init__(self, settings):
         def number(key, low, high, label):
@@ -948,9 +972,70 @@ class FischMacro:
         # Low Resilience means a jumpier fish, so aim further ahead of it.
         self.lead = min(0.12, max(0.02, 0.09 - resilience * 0.001))
         self.press_nav = True
+        self.design = None  # which reel design is showing
 
     def look(self, area):
-        """Find the fish marker and the white bar, as 0..1 along the reel. None if not seen."""
+        """Fish and bar position, 0..1 along the reel, for whichever reel design is showing."""
+        if self.design:
+            return self.design(area)
+        for design in (self.look_plain, self.look_guitar):
+            found = design(area)
+            if None not in found:
+                self.design = design  # keep to this one until the reel is over
+                return found
+        return None, None
+
+    def look_guitar(self, area):
+        """The Black Fairy Rod's guitar: a see-through bar with a thin border, and a dagger."""
+        x, y, w, h = area
+        top = y + h * 0.8393 - 8
+        data, width, height, row = grab(x + round(w * self.LEFT), round(top),
+                                        round(w * (self.RIGHT - self.LEFT)), round(h * 0.9 - (top - y)))
+        scale = height / round(h * 0.9 - (top - y))
+        step = max(1, round(scale))
+
+        def green(line):
+            start = int(line) * row
+            return data[start + 1: start + width * 4: 4 * step]
+        # The bar's top border is a light line with darkness on both sides of it.
+        border = [62 <= value <= 150 for value in map(max, *(
+            green(line) for line in range(int(4 * scale), int(12 * scale))))]
+        count, size = len(border), round(len(border) * self.width)
+        total, sums = 0, [0]
+        for lit in border:
+            total += lit
+            sums.append(total)
+        best = max(range(count - size + 1), key=lambda at: 2 * (sums[at + size] - sums[at]) - total)
+        # Middle of equally good positions.
+        score = sums[best + size] - sums[best]
+        last = best
+        while last + 1 <= count - size and sums[last + 1 + size] - sums[last + 1] == score:
+            last += 1
+        outside = (total - score) / max(1, count - size)
+        if score < size * 0.75 or outside > 0.45:
+            return None, None
+        bar = ((best + last) / 2 + size / 2) / count
+        # Below the bar only the dagger's bright, slightly tilted blade is this narrow.
+        reach = max(3, round(7 * scale / step))
+        scores = [0] * count
+        lines = [line for line in range(int(43 * scale), int(62 * scale), max(1, round(2 * scale))) if line < height]
+        for line in lines:
+            values = green(line)
+            shift = round((line / scale - 52) * 0.2 * scale / step)
+            for at in range(reach + 4, count - reach - 4):
+                spot = at + shift
+                edge = max(values[spot - reach], values[spot + reach])
+                if values[spot] > edge + 25:
+                    scores[at] += min(90, values[spot] - edge)
+        # Add neighbours together, since the blade is a few pixels wide.
+        smooth = [scores[at - 1] + scores[at] + scores[at + 1] if 0 < at < count - 1 else 0 for at in range(count)]
+        fish = max(range(count), key=smooth.__getitem__)
+        if smooth[fish] < 55 * len(lines):
+            return None, bar
+        return fish / count, bar
+
+    def look_plain(self, area):
+        """The normal white bar. Find the fish marker and the white bar, as 0..1 along the reel. None if not seen."""
         x, y, w, h = area
         left = x + round(w * self.LEFT)
         data, width, height, row = grab(left, y + round(h * self.MIDDLE) - 4,
@@ -1008,6 +1093,12 @@ class FischMacro:
         run._sleep(1.2)
         if not run._active():
             return False
+        run.say("waiting for a bite")
+        soon = time.monotonic() + 3  # fast rods go straight to the reel
+        while run._active() and time.monotonic() < soon:
+            if None not in self.look(area):
+                return self.reel(run, area)
+            time.sleep(0.05)
         run.say("shaking")
         if self.press_nav:
             tap_char(self.nav)
@@ -1016,11 +1107,10 @@ class FischMacro:
         while run._active() and time.monotonic() < end:
             if None not in self.look(area):
                 return self.reel(run, area)
-            for key in ("s", "enter"):
-                key_event(key, True)
-                time.sleep(0.02)
-                key_event(key, False)
-            time.sleep(0.04)
+            key_event("enter", True)
+            time.sleep(0.03)
+            key_event("enter", False)
+            time.sleep(0.07)
         # Navigation may still be on, so don't toggle it off on the next cast.
         self.press_nav = False
         return False
@@ -1058,6 +1148,7 @@ class FischMacro:
                     holding = want
                 time.sleep(0.006)
         finally:
+            self.design = None
             if holding:
                 mouse_button(False)
         run._sleep(2)
