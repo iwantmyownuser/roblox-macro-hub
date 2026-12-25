@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 6
+VERSION = 7
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -972,6 +972,8 @@ class FischMacro:
         # Low Resilience means a jumpier fish, so aim further ahead of it.
         self.lead = min(0.12, max(0.02, 0.09 - resilience * 0.001))
         self.press_nav = True
+        self.fast = False  # this rod reels without needing any shaking
+        self.misses = 0    # casts in a row without a bite
         self.design = None  # which reel design is showing
 
     def look(self, area):
@@ -1097,8 +1099,14 @@ class FischMacro:
         soon = time.monotonic() + 3  # fast rods go straight to the reel
         while run._active() and time.monotonic() < soon:
             if None not in self.look(area):
+                self.fast = True
                 return self.reel(run, area)
             time.sleep(0.05)
+        self.misses += 1
+        # Usually the cast itself didn't register, so cast again before trying to shake:
+        # the navigation key opens Roblox's own menu when there is nothing to shake.
+        if self.misses <= (4 if self.fast else 1):
+            return False
         run.say("shaking")
         if self.press_nav:
             tap_char(self.nav)
@@ -1117,6 +1125,7 @@ class FischMacro:
 
     def reel(self, run, area):
         run.say("reeling")
+        self.misses = 0 if self.fast else 1  # slow rods go straight to shaking next time
         holding = False
         seen = before = time.monotonic()
         started = seen
