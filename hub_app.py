@@ -25,13 +25,14 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 4
+VERSION = 5
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
 LAUNCHER = os.environ.get("MACRO_HUB_LAUNCHER", os.path.abspath(__file__))
 UPDATE_DIR = os.environ.get("MACRO_HUB_UPDATES", "")
 SAVE_FILE = os.path.join(os.path.expanduser("~"), "RobloxMacroHub.json")
 PORT = 48731  # local only: stops two copies running at once
+IDLE_AFTER = 10 * 60  # Roblox disconnects after 20 minutes without input
 BLANK = """# Write your steps here, one per line. Example:
 # hold w 3
 # press e
@@ -220,6 +221,15 @@ if sys.platform == "win32":
         return exe.startswith("robloxplayer") or (
             exe == "applicationframehost.exe" and title.value == "Roblox")
 
+    class LastInput(ctypes.Structure):
+        _fields_ = [("size", wintypes.UINT), ("time", wintypes.DWORD)]
+
+    def seconds_idle():
+        """Seconds since the last key press or mouse move on this computer."""
+        info = LastInput(size=ctypes.sizeof(LastInput))
+        user32.GetLastInputInfo(ctypes.byref(info))
+        return ((kernel32.GetTickCount() - info.time) & 0xFFFFFFFF) / 1000
+
     def keep_awake(on):
         kernel32.SetThreadExecutionState(0x80000003 if on else 0x80000000)
 
@@ -404,6 +414,12 @@ elif sys.platform == "darwin":
             os.remove(AGENT)
 
     _caffeinate = None
+
+    def seconds_idle():
+        """Seconds since the last key press or mouse move on this computer."""
+        function = app.CGEventSourceSecondsSinceLastEventType
+        function.restype, function.argtypes = ctypes.c_double, [ctypes.c_int32, ctypes.c_uint32]
+        return function(0, 0xFFFFFFFF)
 
     def keep_awake(on):
         global _caffeinate
@@ -1074,6 +1090,7 @@ class Runner:
         self.watcher = watcher
         self.stop_event = threading.Event()
         self.thread = None
+        self.last_input = 0.0
         self.status = "Stopped"
 
     @property
@@ -1116,24 +1133,25 @@ class Runner:
         self.loops, reason = 0, "Stopped"
         self.unit = "reels" if isinstance(job, FischMacro) else "loops"
         try:
-            keep_awake(True)
             while not self.stop_event.is_set():
                 if self.unit == "reels":
                     if self._wait_until_active():
                         self.loops += bool(job.cycle(self))
+                        self.last_input = time.monotonic()
                     continue
                 for step in job:
                     if not self._wait_until_active():
                         break
                     self.say(" ".join(map(str, step)))
                     self._do(step)
+                    if step[0] != "wait":
+                        self.last_input = time.monotonic()
                     self._sleep(0.1)
                 else:
                     self.loops += 1
         except Exception as error:
             reason = f"Stopped by an error: {error}"
         finally:
-            keep_awake(False)
             self.status = f"{reason} ({self.loops} {self.unit} done)"
 
     def _wait_until_active(self):
@@ -1254,6 +1272,7 @@ class App(tk.Tk):
 
     def load(self):
         self.fisch = dict(FISCH_DEFAULTS)
+        self.stay_active = True
         self.links, self.autostart = {}, True  # links: Roblox game id -> name in the list
         try:
             with open(SAVE_FILE, encoding="utf-8") as file:
@@ -1262,6 +1281,7 @@ class App(tk.Tk):
             if isinstance(games, dict):
                 self.links = dict(data.get("links", {}))
                 self.autostart = bool(data.get("autostart", True))
+                self.stay_active = bool(data.get("stay_active", True))
                 self.fisch.update({key: str(value) for key, value in data.get("fisch", {}).items()
                                    if key in FISCH_DEFAULTS})
             else:
@@ -1283,6 +1303,7 @@ class App(tk.Tk):
             with open(SAVE_FILE, "w", encoding="utf-8") as file:
                 json.dump({"games": self.games, "links": self.links,
                            "fisch": self.fisch_settings(),
+                           "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
             messagebox.showerror("Couldn't save", str(error))
@@ -1417,6 +1438,10 @@ class App(tk.Tk):
         ttk.Button(footer, text="Quit", width=5, command=self.close).pack(side="right")
         self.home_update = ttk.Button(footer, command=self.update_clicked)
         self.home_update.pack(side="right", padx=(0, 6))
+        self.active_box = tk.BooleanVar(value=self.stay_active)
+        self.awake, self.next_nudge = False, 0.0
+        ttk.Checkbutton(panel, text="Don't let Roblox disconnect me for idling", variable=self.active_box,
+                        command=self.change_active).pack(side="bottom", anchor="w", pady=(12, 0))
         area = ttk.Frame(panel, style="Card.TFrame", padding=6)
         area.pack(fill="both", expand=True)
         self.game_list = ttk.Treeview(area, columns=("detail",), show="tree", selectmode="browse",
@@ -1432,6 +1457,34 @@ class App(tk.Tk):
             self.game_list.identify_row(event.y)))
         self.game_list.bind("<Motion>", lambda event: self.game_list.selection_set(
             self.game_list.identify_row(event.y) or ()))
+
+    def change_active(self):
+        self.save()
+        if self.active_box.get() and not has_permission():
+            messagebox.showwarning("Permission needed", (
+                "In System Settings > Privacy & Security > Accessibility, turn on "
+                "Roblox Macro Hub. Then quit and reopen this app."))
+
+    def prevent_idling(self):
+        """Jump once if nothing has been pressed for a while. Roblox has to be in front."""
+        now = time.monotonic()
+        wanted = self.active_box.get()
+        awake = self.runner.running or (wanted and self.watcher.game is not None)
+        if awake != self.awake:
+            self.awake = awake
+            keep_awake(awake)
+        if not wanted or now < self.next_nudge:
+            return
+        self.next_nudge = now + 5
+        if (now - self.runner.last_input < IDLE_AFTER and self.runner.last_input) or seconds_idle() < IDLE_AFTER:
+            return
+        if self.watcher.left or not roblox_in_front():
+            return
+        key_event("space", True)
+        self.after(80, lambda: key_event("space", False))
+        self.next_nudge = now + IDLE_AFTER
+        if not self.runner.running:
+            self.runner.status = f"Stopped. Jumped at {time.strftime('%H:%M')} so you stay connected"
 
     def open_home(self):
         self.save()
@@ -1715,6 +1768,7 @@ class App(tk.Tk):
             self.pressed[name] = down
             if fresh:
                 action()
+        self.prevent_idling()
         running = self.runner.running
         if self.updater.ready and not running and self.state() == "withdrawn":
             self.restart = True  # nobody is using it, so update now
@@ -1758,6 +1812,9 @@ class App(tk.Tk):
         self.runner.stop()
         if self.runner.thread:
             self.runner.thread.join(1)
+        key_event("space", False)
+        if self.awake:
+            keep_awake(False)
         self.save()
         self.destroy()
 
