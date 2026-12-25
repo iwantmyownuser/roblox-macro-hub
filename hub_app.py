@@ -22,9 +22,10 @@ import threading
 import time
 import tkinter as tk
 import zlib
+from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 2
+VERSION = 3
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
 LAUNCHER = os.environ.get("MACRO_HUB_LAUNCHER", os.path.abspath(__file__))
@@ -590,86 +591,202 @@ class GameWatcher(threading.Thread):
 # different numbers in the game, type the game's numbers into the app.
 RODS = {}
 for _line in """
+Abaia's Spite|0.35|80
 Abyssal Specter Rod|0.3|70
+Acidgrinder|-0.02|30
+Adventurer's Rod|0|15
+Anchor n' Chain|0.5|100
+Ancient Idol Rod|0.3|60
 Antler Rod|0.02|-4
+Apollo's Sunshot|0.1|40
 Arctic Rod|0.06|15
-Astralhook Rod|0.2|20
+Artisan Rod|0.15|40
+Astraeus Serenade|0.3|20
 Astral Rod|0.05|5
+Astralhook Rod|0.2|20
 Auric Rod|0.05|20
-Aurora Rod|0.06|6
+Aurora Rod|0.06|16
 Avalanche Rod|0.15|10
+Axe of Rhoads|0.25|65
+Azur Rod|-0.01|55
+Azure Of Lagoon|-0.01|55
+Bat Whisperer Rod|0.15|30
+Beach Ball Rod|0.05|15
+Bellona's Waraxe|0.2|40
+Birthday Candle Rod|0|35
+Black Fairy Rod|0.08|28
+Blade Of Glorp|0.05|45
+Blazebringer Rod|0.15|15
+Bloomspire|0|10
+Bloomspire: Blooming Splendor|0.2|20
+Bloomspire: Twisted Toxins|-0.04|-200
+Boglin Branch|0.05|20
+Bone Blade|-0.2|100
+Boreal Rod|0.05|25
+Breeze Caster|0.35|30
 Brick Built Rod|0.1|10
 Brick Rod|0.35|35
+Brine-Infused Rod|0|350
+Brother's Rod|0.1|5
 Buddy Bond Rod|0|0
+Bunnybloom Caster|-0.1|30
 Candy Cane Rod|0.01|-2
 Carbon Rod|0.05|10
 Carrot Rod|0.15|25
+Castbound|0.14|32
 Celestial Rod|0.21|25
+Cerebra|0.2|50
 Cerulean Fang Rod|0.25|35
-Challenger's Rod|0.2|15
+Challenger's Rod|0.2|35
 Champions Rod|0.25|20
+Chasm-Stalker|0.3|80
+Cheeto Rod|-0.1|5
+Christmas Tree Rod|0.1|10
+Chrysalis|0.1|100
+Cinder Block Rod|0.7|1000
+Cinderstring|0.05|80
 Clickbait Caster|0.25|30
+Clover Rod|-0.14|3
+Coral Rod|0.02|40
+Cornucopia Rod|0.05|75
+Creamsicle Rod|0.05|10
+Crew Rod|-0.1|55
+Crimsonwrath|-0.1|-10
+Crowbar|0.15|35
+Cryolash|-0.05|75
 Crystalized Rod|0.15|15
+Cupid's Bow|-0.02|-5
+Cupid's Embrace|0.1|14
+Cusk Purger|-0.05|25
+D.R.E.D.|0.22|35
+Darkheart|-0.1|-10
+Dave Rod|0.7|-99999
+Daybreaker Rod|-0.05|25
+Dead Man's Rod|0.1|20
+Decayed Rod|-0.05|-5
 Depthseeker Rod|0.17|25
 Destiny Rod|0.2|10
+Doomsekkar Rod|0.1|-666
+Dreambreaker|0.23|66
+Dusekkar Rod|0.05|80
 Duskwire|-0.2|175
+Dutchman's Rod|0.1|10
+Eardrum|0.3|15
 Egg Rod|0.15|15
+Eidolon Rod|0.25|0
+Elder Mossripper|0.2|50
+Eldritch Rod|0.05|15
+Electric Guitar|0.14|44
 Ethereal Prism Rod|0.25|40
 Event Horizon Rod|0.05|5
 Evil Pitchfork|-0.1|-10
 Experimental Rod|0.123|12.35
+Fabulous Rod|0|50
+Fallen Rod|0.12|30
 Fallen Snowblade|0.39|15
 Fang of the Eclipse|0.15|20
+Fangsplitter|0.22|22
 Fast Rod|0.05|-5
+Firefly Rod|-0.01|25
 Firework Rod|0.15|15
 Fischer's Rod|0.05|5
-Fish Photographer|0.3|40
 Fischmas Rod|0.05|15
+Fish Photographer|0.3|40
 Fixer's Rod|0.3|10
 Flimsy Rod|0|0
+Floatie Rod|0.05|20
 Fortune Rod|0.05|10
+Free Spirit Rod|0.15|10
 Friendly Rod|0.05|40
+Frog Rod|0.15|15
 Frost Warden Rod|0.05|15
 Frostbane Rod|0.05|35
 Frostfire Rod|0.08|12
+Fruitline|0|0
 Fungal Rod|0|20
+Gardenkeeper Rod|0.25|45
+Gingerbread Rod|0.1|10
 Great Dreamer Rod|0.17|17
-Great Rod of Oscar|0.1|10
+Great Rod of Oscar|0.1|20
+Hades' Soul-Scythe|0.1|10
+Halibut Harpoon|0.1|56
+Hammyshork|0.15|15
 Haunted Rod|0.05|0
 Heaven's Rod|0.2|30
 Ice Warpers Rod|0.15|20
+Igneous Rupturer|0.3|85
+Jack-o-Blazer|0.16|66
+Jinglestar Rod|0.4|5
+Katana Rod|0.15|10
 Kings Rod|0.15|35
 Kraken Rod|0.2|15
 Krampus's Rod|0.15|8
-Leviathan's Fang Rod|0.1|5
+Lemonade Serenade|0.2|20
+Leprechaun Line|0|14
+Leviathan's Fang Rod|0.1|10
+Liberty-Line|0.1|15
+Lobster Rod|0.3|10
 Long Rod|-0.1|20
+Lucid Rod|-0.05|45
 Lucky Rod|0.07|7
-Luminescent Oath|0.18|10
+Lullaby|0.25|25
+Luminescent Oath|0.1|12
+Luminous Rod|0.1|25
+Maelstrom|0.15|35
 Magma Rod|0.15|0
 Magnet Rod|0.05|0
-Masterline Rod|0.15|50
-Midas Rod|0.1|-30
+Marrow Rod|0.1|11
+Masterline Rod|0.2|50
+Merchant Rod|0.05|18
+Merlin's Staff|0.1|50
+Meteoric Rod|0.05|25
+Microphone Rod|0|30
+Midas Rod|0.2|-30
+MiguRod|0.101|-185
 Mission Specialist's Rod|0.1|40
-Mythical Rod|0.05|0.05
+Moonlit Rod|0.05|30
+Mythical Rod|0.05|15
+Nates Blade|0|44
+Necrotic Rod|0.05|66
+New Years Rod|0.26|26
+Nico's Yarncaster|0.1|35
 nilCaster|0.101|10.1
-Nocturnal Rod|0|0
-No-Life Rod|0.23|10
+No-Life Rod|0.28|10
+Noctone|0.25|65
+Nocturnal Rod|0.1|15
+Noiseform|0|65
+North Pole|0|25
 North-Star Rod|0.04|12
-Onirifalx|0.17|-999999999
+Nutcracker Caster|0.1|15
+Olympian Godbreaker|0.18|19.8
+Omniscient Spinecaster|0.05|30
+Onirifalx|0.17|-99999
+Oppressor|0.1|35
+Original No-Life Rod|0.2|10
 Paintbrush|0.123|45
 Paleontologist's Rod|0.1|10
 Paper Fan Rod|-0.05|10
+Part|0|0
 Patriot Rod|0.04|7
 Pen Rod|0.15|10
+Peppermint Rod|0.12|12
 Phoenix Rod|0.02|15
+Pinion's Aria|0|4.2
+Plaguereaver|0.4|0
 Plastic Rod|0|10
+Pool Noodle Rod|0.05|10
 Popsicle Rod|0|0
 Poseidon Rod|0.2|40
-Precision Rod|0|15
+Poseidon's Lance|0|40
+Precision Rod|0.05|25
 Rainbow Cluster Rod|0|25
+Random Rod|0.1|10
 Rapid Rod|0|9
+Record Breaker|0.22|27
 Reinforced Rod|0.1|15
 Relic Rod|-0.1|35
+Remembrance|-0.1|20
+Requiem|0.1|63
 Resourceful Rod|-0.01|10
 Riptide Rod|0.05|20
 Rod of the Cosmos|0.1|10
@@ -677,62 +794,108 @@ Rod Of The Depths|0.15|10
 Rod Of The Eternal King|0.175|15
 Rod Of The Exalted One|0.15|20
 Rod Of The Forgotten Fang|0.22|25
+Rod of the Singularity|0.08|28
 Rod Of The Zenith|-0.1|12
 Rod Of Time|0.05|20
 Rose Rend|0.15|15
+Rose Rod|0.14|2
 Ruinous Oath|0.08|25
+Sand Castle Caster|0.05|20
+Sanguine Spire|0.125|25
+Santa's Miracle Rod|0.25|25
+Scalding Hook|0.12|30
 Scarlet Ravager|0.2|20
 Scarlet Spincaster Rod|-0.2|150
+Scavenger Rod|0.1|20
 Scurvy Rod|0|15
 Seasons Rod|0.03|20
 Seraphic Rod|0.25|20
+Shady Rod|0.08|40
 Shamrock Rod|0.15|10
-Smurf Rod|0.1|10
+Silly Fun Happy Rod|-0.01|0
+Smurf Rod|-0.3|-50
+SOULREAPER|0.177|16.7
+Soulseamed Felina|0|55
 Sovereign Doombringer|0.15|10
+Spirit Of The Forest|-0.02|10
 Spiritbinder|0.03|5
-Steady Rod|0.05|30
-Stone Rod|0.2|5
+Splitbranch Twig|-0.1|45
+Spooky Rod|0.2|-10
+Starshell Rod|0.1|25
+Steady Rod|0.1|45
+Steampunk Rod|0.1|30
+Stellarwave Melody|0.1|30
+Stone Hammer|0.5|0
+Stone Rod|0.2|50
 Summit Rod|0.25|15
 Sunken Rod|0.15|15
 Superstar Rod|0.1|15
+Sweet Stinger|0.14|-10
+Sword of Darkness|-0.17|-50
+Sword of Light|0.17|50
 Tempest Rod|0.15|40
+Terrotrapper|0.05|47
+Test Rod|0.15|15
+Thalassar's Ruin|-0.2|-75
 The Boom Ball|0.5|-500
 The Lost Rod|0.08|20
 Tidal Wave Rod|0.1|20
+Tidemourner|0.4|0
+Tiki Rod|0.05|15
+Titanium Rod|0.3|75
+Toxic Spire Rod|0.3|-20
+Toxinburst Rod|-0.02|30
 Training Rod|0.2|20
+Tranquility Rod|0.15|30
+Treasure Rod|0.12|5
 Trident Rod|0.05|0
 Tryhard Rod|-0.37|-500
+Turkey-Leg Line|0.126|12.6
+Upside-Down Rod|0|0
+Verdant Oath|0.1|75
+Verdant Rod|0.15|10
+Verdant Shear Rod|0.1|20
 View Smasher|0.25|25
+Vinefang Rod|-0.11|-16
+Vineweaver Rod|0.1|40
 Volcanic Rod|0.1|15
 Voyager Rod|0.08|20
+Webweaver|0.03|10
 Wicked Fang Rod|0|15
 Wildflower Rod|0.17|17
+Wind Elemental|0.055|55
+Wingkeeper|0.11|33
 Wingripper|0.22|22
 Wisdom Rod|-0.02|40
-Zeus Rod|0.05|20
+Xorcist|0.08|25
+Zeus Rod|0.13|20
+Zeus's Thundermaul|0.08|35
 """.strip().splitlines():
     _name, _control, _resilience = _line.split("|")
     RODS[_name] = (float(_control), float(_resilience))
 
 # name: (Control, Resilience) change
 ENCHANTS = {name: (0, 0) for name in (
-    "Abyssal, Anomalous, Blessed, Blood Reckoning, Breezed, Chaotic, Chronos, Clever, Ferocious, "
-    "Flashline, Ghastly, Greed, Hasty, Hunter, Immortal, Insight, Lucky, Momentum, Mutated, Noir, "
-    "Pharaoh's Curse, Piercing, Putrid, Scavenger, Scrapper, Sea King, Sea Overlord, Storming, "
-    "Swift, Wormhole").split(", ")}
+    "Abyssal, Anomalous, Beached, Blessed, Blessed Song, Blood Reckoning, Breezed, Chaotic, Chronos, "
+    "Clever, Crested, Cupid, Dune, Eerie, Eldritch, Empyrean, Ferocious, Festive, Flashline, Ghastly, "
+    "Gingerbread, Greed, Hasty, Hunter, Immortal, Insight, Invincible, Lucky, Merry, Momentum, Mutated, "
+    "Noir, Paradise, Peppermint, Pharaoh's Curse, Piercing, Putrid, Restricted, Sacrificial, Sanctified, "
+    "Santa, Scavenger, Scrapper, Sea King, Sea Overlord, Sifting, Storming, Swift, Tropical, "
+    "Unshakeable, Vile, Wormhole").split(", ")}
 ENCHANTS.update({
-    "Controlled": (0.15, 0), "Divine": (0, 20), "Long": (0, 35), "Quality": (0, 10),
-    "Resilient": (0, 35), "Steady": (0.05, 0), "Unbreakable": (0.1, 0), "Herculean": (0.2, 0),
-    "Mystical": (0, 45), "Quantum": (0, 25), "Rage": (0, -20), "Fractured": (-0.1, 0),
-    "Weak": (0, -10), "Wobbly": (-0.05, 0)})
+    "Controlled": (0.15, 0), "Divine": (0, 20), "Doomed": (-0.15, 0), "Fractured": (-0.1, 0),
+    "Frightful": (0, -20), "Grim": (0, -10), "Herculean": (0.2, 0), "Long": (0, 35),
+    "Mystical": (0, 45), "Quality": (0, 10), "Quantum": (0, 25), "Rage": (0, -20),
+    "Resilient": (0, 35), "Spooky": (0.1, 0), "Steady": (0.05, 0), "Twisted": (-0.1, 0),
+    "Unbreakable": (0.1, 0), "Valentine's": (0, 10), "Weak": (0, -10), "Wobbly": (-0.05, 0)})
 SOVEREIGN = {  # these take both enchantment slots
     "Steady Crown": (0.1, 25), "Glimmering Crown": (0, 0), "Stonewake Crown": (0, 35),
     "Immortal Might": (0, 0), "Magnitude Might": (0.25, 35), "Swift Might": (0, 0),
     "Menacing Spirit": (0, 0), "Starforged Spirit": (0, 15), "Propensity Spirit": (0, 0)}
-SECOND = {
-    "Cryogenic": (0, 0), "Eerie": (0, 0), "Frightful": (0, -20), "Glittered": (0, 0),
-    "Overclocked": (0, 0), "Peppermint": (0, 0), "Sea Prince": (0, 0), "Spooky": (0.1, 0),
-    "Tenacity": (0, 0), "Tryhard": (-0.1, 0), "Vicious": (0, 0), "Wise": (0, 0)}
+# Guides disagree on which enchantments fit the second slot, so all of them can be picked.
+SECOND = {**ENCHANTS, **{name: (0, 0) for name in (
+    "Cryogenic", "Glittered", "Overclocked", "Sea Prince", "Tenacity", "Vicious", "Wise")},
+    "Tryhard": (-0.1, 0), "Spooky": (0.05, 0), "Frightful": (0, -10), "Valentine's": (0, 5)}
 NONE, OTHER = "None", "Other (not listed)"
 FISCH = "Fisch"
 FISCH_DEFAULTS = {"rod": "Flimsy Rod", "enchant": NONE, "second": NONE, "control": "0",
@@ -995,6 +1158,10 @@ class Runner:
 
 
 # -------------------------------------------------------------------- GUI
+BACK, CARD, FIELD, LINE, HOVER = "#0e1a24", "#162633", "#0f1f2b", "#24394a", "#31506a"
+TEXT, MUTED, FAINT, ACCENT = "#e8f0f2", "#94adbb", "#5a7384", "#ff8a5c"
+
+
 class App(tk.Tk):
     def __init__(self, server, hidden=False):
         super().__init__()
@@ -1005,8 +1172,9 @@ class App(tk.Tk):
         self.request = None
         self.seen = None
         self.title("Roblox Macro Hub")
-        self.geometry("500x630")
-        self.minsize(400, 420)
+        self.geometry("520x740")
+        self.minsize(460, 660)
+        self.set_style()
         self.watcher = GameWatcher()
         self.updater = Updater()
         self.runner = Runner(self.watcher)
@@ -1014,53 +1182,60 @@ class App(tk.Tk):
         self.games = self.load()
         self.current = next(iter(self.games))
 
-        top = ttk.Frame(self, padding=10)
-        top.pack(fill="x")
-        ttk.Label(top, text="Game").pack(side="left")
-        self.picker = ttk.Combobox(top, state="readonly", width=22)
-        self.picker.pack(side="left", padx=6, fill="x", expand=True)
-        self.picker.bind("<<ComboboxSelected>>", lambda _: self.switch(self.picker.get()))
-        self.new_button = ttk.Button(top, text="New", width=7, command=self.new_game)
-        self.new_button.pack(side="left")
-        self.delete_button = ttk.Button(top, text="Delete", width=7, command=self.delete_game)
-        self.delete_button.pack(side="left", padx=(4, 0))
+        body = ttk.Frame(self, padding=(20, 16, 20, 14))
+        body.pack(fill="both", expand=True)
 
-        middle = ttk.Frame(self, padding=(10, 0))
-        middle.pack(fill="both", expand=True)
-        self.steps_panel = ttk.Frame(middle)
-        ttk.Label(self.steps_panel, justify="left", text=(
+        head = ttk.Frame(body)
+        head.pack(fill="x", pady=(0, 12))
+        ttk.Label(head, text="Roblox Macro Hub", style="Title.TLabel").pack(side="left")
+        self.version_label = ttk.Label(head, style="Muted.TLabel")
+        self.version_label.pack(side="right")
+
+        game = ttk.Frame(body, style="Card.TFrame", padding=12)
+        game.pack(fill="x")
+        game.columnconfigure(0, weight=1)
+        self.picker = ttk.Button(game, style="Game.TButton", command=self.pick_game)
+        self.picker.grid(row=0, column=0, sticky="ew")
+        self.new_button = ttk.Button(game, text="New", width=6, command=self.new_game)
+        self.new_button.grid(row=0, column=1, padx=(8, 0), sticky="ns")
+        self.delete_button = ttk.Button(game, text="Delete", width=7, command=self.delete_game)
+        self.delete_button.grid(row=0, column=2, padx=(6, 0), sticky="ns")
+
+        # Packed from the bottom up, so these never get squeezed out.
+        footer = ttk.Frame(body)
+        footer.pack(side="bottom", fill="x", pady=(12, 0))
+        self.auto = tk.BooleanVar(value=self.autostart)
+        ttk.Checkbutton(footer, text="Open when I join a game", variable=self.auto,
+                        command=self.change_autostart).pack(side="left")
+        ttk.Button(footer, text="Quit", width=5, command=self.close).pack(side="right")
+        self.update_button = ttk.Button(footer, command=self.update_clicked)
+        self.update_button.pack(side="right", padx=(0, 6))
+
+        self.start_button = ttk.Button(body, style="Start.TButton", command=self.toggle)
+        self.start_button.pack(side="bottom", fill="x")
+        timing = ttk.Frame(body)
+        timing.pack(side="bottom", fill="x", pady=12)
+        ttk.Label(timing, text="Stop after").pack(side="left")
+        self.hours = ttk.Entry(timing, width=5, justify="center")
+        self.hours.insert(0, "8")
+        self.hours.pack(side="left", padx=8)
+        ttk.Label(timing, text="hours (0 = never)", style="Muted.TLabel").pack(side="left")
+        self.status = ttk.Label(body, style="Status.TLabel", anchor="w", padding=(12, 9))
+        self.status.pack(side="bottom", fill="x")
+
+        middle = ttk.Frame(body)
+        middle.pack(fill="both", expand=True, pady=12)
+        self.steps_panel = ttk.Frame(middle, style="Card.TFrame", padding=14)
+        ttk.Label(self.steps_panel, justify="left", style="CardMuted.TLabel", text=(
             "One step per line, repeated until you stop it:\n"
             "press e   |   hold w 5   |   click 500 300   |   wait 2\n"
             "F7 adds a click step where your mouse is.")).pack(anchor="w")
-        self.steps = tk.Text(self.steps_panel, height=12, undo=True, font=("Courier", 13))
-
-        self.steps.pack(fill="both", expand=True, pady=8)
+        self.steps = tk.Text(self.steps_panel, height=8, width=20, undo=True, relief="flat",
+                             bg=FIELD, fg=TEXT, insertbackground=TEXT, selectbackground=LINE,
+                             highlightthickness=0, padx=10, pady=8, font=("Courier", self.base))
+        self.steps.pack(fill="both", expand=True, pady=(10, 0))
         self.build_fisch(middle)
-
-        bottom = ttk.Frame(self, padding=(10, 0, 10, 10))
-        bottom.pack(fill="x")
-        ttk.Label(bottom, text="Stop after (hours, 0 = never)").pack(side="left")
-        self.hours = ttk.Entry(bottom, width=5)
-        self.hours.insert(0, "8")
-        self.hours.pack(side="left", padx=6)
-        self.start_button = ttk.Button(bottom, text="Start (F6)", command=self.toggle)
-        self.start_button.pack(side="right")
-        self.status = ttk.Label(self, padding=10, text="Stopped")
-        self.status.pack(anchor="w")
-
-        updates = ttk.Frame(self, padding=(10, 0, 10, 6))
-        updates.pack(fill="x")
-        self.version_label = ttk.Label(updates)
-        self.version_label.pack(side="left")
-        self.update_button = ttk.Button(updates, command=self.update_clicked)
-        self.update_button.pack(side="right")
-
-        footer = ttk.Frame(self, padding=(10, 0, 10, 10))
-        footer.pack(fill="x")
-        self.auto = tk.BooleanVar(value=self.autostart)
-        ttk.Checkbutton(footer, text="Open by itself when I join a game", variable=self.auto,
-                        command=self.change_autostart).pack(side="left")
-        ttk.Button(footer, text="Quit", width=6, command=self.close).pack(side="right")
+        self.build_chooser()
 
         self.show()
         # Closing the window keeps the watcher going. Quit really quits.
@@ -1170,9 +1345,141 @@ class App(tk.Tk):
         if self.auto.get():
             self.open_window()
 
+    def set_style(self):
+        self.base = base = 13 if sys.platform == "darwin" else 10
+        family = tkfont.nametofont("TkDefaultFont").actual("family")
+        self.configure(bg=BACK)
+        style = ttk.Style(self)
+        style.theme_use("clam")  # the one built-in theme that takes colours on both systems
+        style.configure(".", background=BACK, foreground=TEXT, font=(family, base), bordercolor=LINE,
+                        lightcolor=BACK, darkcolor=BACK, troughcolor=BACK, focuscolor=ACCENT)
+        style.configure("Card.TFrame", background=CARD)
+        style.configure("Card.TLabel", background=CARD)
+        style.configure("Muted.TLabel", foreground=MUTED, font=(family, base - 1))
+        style.configure("CardMuted.TLabel", background=CARD, foreground=MUTED, font=(family, base - 1))
+        style.configure("Title.TLabel", font=(family, base + 7, "bold"))
+        style.configure("Status.TLabel", background=CARD, foreground=MUTED)
+        style.configure("Running.Status.TLabel", background=CARD, foreground=ACCENT)
+
+        def button(name, back, hover, front, **options):
+            style.configure(name, background=back, foreground=front, borderwidth=0, relief="flat",
+                            lightcolor=back, darkcolor=back, bordercolor=back, **options)
+            style.map(name, background=[("disabled", back), ("active", hover)],
+                      lightcolor=[("active", hover)], darkcolor=[("active", hover)],
+                      foreground=[("disabled", FAINT)], relief=[("pressed", "flat")])
+        button("TButton", LINE, HOVER, TEXT, padding=(8, 6))
+        button("Pick.TButton", FIELD, LINE, TEXT, padding=(10, 7), anchor="w")
+        button("Game.TButton", FIELD, LINE, TEXT, padding=(12, 8), anchor="w", font=(family, base + 2, "bold"))
+        button("Link.TButton", CARD, CARD, ACCENT, padding=0, anchor="w")
+        button("Start.TButton", ACCENT, "#ffa27c", BACK, padding=11, font=(family, base + 2, "bold"))
+        button("Stop.TButton", LINE, HOVER, TEXT, padding=11, font=(family, base + 2, "bold"))
+        style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=6,
+                        bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD, selectbackground=HOVER,
+                        selectforeground=TEXT)
+        style.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", FIELD)],
+                  darkcolor=[("focus", FIELD)], foreground=[("disabled", FAINT)],
+                  fieldbackground=[("disabled", FIELD)])
+        style.configure("TCheckbutton", indicatorbackground=FIELD, indicatorforeground=ACCENT,
+                        upperbordercolor=HOVER, lowerbordercolor=HOVER)
+        style.map("TCheckbutton", background=[("active", BACK)],
+                  indicatorbackground=[("active", LINE)])
+        style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, borderwidth=0,
+                        bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, rowheight=base * 2 + 6)
+        style.map("Treeview", background=[("selected", HOVER)], foreground=[("selected", TEXT)])
+        style.configure("Vertical.TScrollbar", background=LINE, troughcolor=CARD, bordercolor=CARD,
+                        lightcolor=LINE, darkcolor=LINE, arrowcolor=MUTED)
+        style.map("Vertical.TScrollbar", background=[("disabled", CARD), ("active", HOVER)])
+
+    # A searchable list that covers the window. Used for games, rods and enchantments.
+    def build_chooser(self):
+        self.chooser = panel = ttk.Frame(self, padding=(20, 16, 20, 14))
+        top = ttk.Frame(panel)
+        top.pack(fill="x", pady=(0, 10))
+        self.chooser_title = ttk.Label(top, style="Title.TLabel")
+        self.chooser_title.pack(side="left")
+        ttk.Button(top, text="Back", width=6, command=self.close_chooser).pack(side="right")
+        self.search = tk.StringVar()
+        self.search.trace_add("write", lambda *_: self.fill_chooser())
+        self.search_box = ttk.Entry(panel, textvariable=self.search)
+        self.search_box.pack(fill="x")
+        self.chooser_note = ttk.Label(panel, style="Muted.TLabel")
+        self.chooser_note.pack(anchor="w", pady=8)
+        area = ttk.Frame(panel, style="Card.TFrame", padding=6)
+        area.pack(fill="both", expand=True)
+        self.choices = ttk.Treeview(area, columns=("detail",), show="tree", selectmode="browse")
+        self.choices.column("#0", width=230)
+        self.choices.column("detail", width=190, anchor="e")
+        bar = ttk.Scrollbar(area, command=self.choices.yview)
+        self.choices.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.choices.pack(side="left", fill="both", expand=True)
+        self.choices.tag_configure("current", foreground=ACCENT)
+        self.choices.bind("<ButtonRelease-1>", lambda event: self.choose(self.choices.identify_row(event.y)))
+        self.search_box.bind("<Return>", lambda _: self.choose(next(iter(self.choices.get_children()), "")))
+        self.search_box.bind("<Escape>", lambda _: self.close_chooser())
+
+    def open_chooser(self, title, items, current, done):
+        """items: (name, detail) pairs. done(name) is called with the one picked."""
+        self.chooser_items, self.chooser_current, self.chooser_done = items, current, done
+        self.chooser_title["text"] = title
+        self.search.set("")
+        self.chooser.place(x=0, y=0, relwidth=1, relheight=1)
+        self.chooser.lift()
+        self.search_box.focus_set()
+
+    def close_chooser(self):
+        self.chooser.place_forget()
+
+    def fill_chooser(self):
+        words = self.search.get().lower().split()
+        found = [item for item in self.chooser_items if all(word in item[0].lower() for word in words)]
+        self.choices.delete(*self.choices.get_children())
+        for index, (name, detail) in enumerate(found):
+            self.choices.insert("", "end", iid=str(index), text=name, values=(detail,),
+                                tags=("current",) if name == self.chooser_current else ())
+        self.chooser_note["text"] = (f"{len(found)} shown. Type above to search." if found
+                                     else "No match. Clear the search and pick \"Other\" if it's missing.")
+
+    def choose(self, row):
+        if row:
+            name = self.choices.item(row, "text")
+            self.close_chooser()
+            self.chooser_done(name)
+
+    def pick_game(self):
+        def detail(name):
+            return "Auto-fishing" if name == FISCH else "Your steps"
+        self.open_chooser("Choose a game", [(name, detail(name)) for name in self.games],
+                          self.current, self.switch)
+
+    def pick_fisch(self, key):
+        def change(stats):
+            parts = []
+            if stats[0]:
+                parts.append(f"Control {stats[0]:+g}")
+            if stats[1]:
+                parts.append(f"Resilience {stats[1]:+g}%")
+            return ", ".join(parts)
+        if key == "rod":
+            title = "Choose your rod"
+            items = [(name, f"Control {stats[0]:g}") for name, stats in RODS.items()]
+        elif key == "enchant":
+            title = "Enchantment"
+            items = [(NONE, "")] + [(name, change(ENCHANTS[name])) for name in sorted(ENCHANTS)] + [
+                (name, ", ".join(filter(None, (change(stats), "both slots"))))
+                for name, stats in SOVEREIGN.items()]
+        else:
+            title = "Secondary enchantment"
+            items = [(NONE, "")] + [(name, change(SECOND[name])) for name in sorted(SECOND)]
+
+        def done(name):
+            self.fields[key].set(name)
+            self.fisch_changed(key)
+        self.open_chooser(title, items + [(OTHER, "")], self.fields[key].get(), done)
+
     def show(self):
-        self.picker["values"] = list(self.games)
-        self.picker.set(self.current)
+        self.close_chooser()
+        self.picker["text"] = f"{self.current}  \u25be"
         self.steps["state"] = "normal"
         self.steps.delete("1.0", "end")
         self.steps.insert("1.0", self.games[self.current])
@@ -1181,35 +1488,45 @@ class App(tk.Tk):
         (self.fisch_panel if is_fisch else self.steps_panel).pack(fill="both", expand=True)
 
     def build_fisch(self, parent):
-        self.fisch_panel = panel = ttk.Frame(parent)
+        self.fisch_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
         panel.columnconfigure(1, weight=1)
-        self.fields, self.fisch_widgets = {}, []
-        rows = (("rod", "Rod", [*sorted(RODS, key=str.lower), OTHER]),
-                ("enchant", "Enchantment", [NONE, *sorted(ENCHANTS), *SOVEREIGN, OTHER]),
-                ("second", "Secondary enchantment", [NONE, *SECOND, OTHER]),
-                ("control", "Rod Control", None), ("resilience", "Rod Resilience %", None),
-                ("cast", "Cast hold (seconds)", None), ("nav", "UI Navigation key", None))
-        for row, (key, label, choices) in enumerate(rows):
-            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 10))
-            self.fields[key] = tk.StringVar(value=self.fisch[key])
-            if choices:
-                widget = ttk.Combobox(panel, state="readonly", values=choices, textvariable=self.fields[key])
-                widget.bind("<<ComboboxSelected>>", lambda _, key=key: self.fisch_changed(key))
-                widget.grid(row=row, column=1, sticky="ew")
-            else:
-                widget = ttk.Entry(panel, width=8, textvariable=self.fields[key])
-                widget.grid(row=row, column=1, sticky="w")
-                self.fields[key].trace_add("write", lambda *_: self.show_bar_size())
-            self.fisch_widgets.append((widget, "readonly" if choices else "normal"))
-        self.bar_label = ttk.Label(panel)
-        self.bar_label.grid(row=len(rows), column=0, columnspan=2, sticky="w", pady=(6, 0))
-        ttk.Label(panel, justify="left", wraplength=440, text=(
-            "Before you start: hold your rod, face open water, and turn on UI Navigation Toggle in "
-            "Roblox's settings with the same key as above. Pick the rod and enchantments you really "
-            "have. This doesn't change them in the game.\n"
-            "F7 during a reel saves a test picture.")).grid(
-                row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=6)
-        self.show_bar_size()
+        self.fields = {key: tk.StringVar(value=value) for key, value in self.fisch.items()}
+        self.pick_buttons, self.fisch_entries = {}, []
+        for row, (key, label) in enumerate((("rod", "Rod"), ("enchant", "Enchantment"),
+                                            ("second", "Secondary"))):
+            ttk.Label(panel, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 14))
+            button = ttk.Button(panel, style="Pick.TButton", command=lambda key=key: self.pick_fisch(key))
+            button.grid(row=row, column=1, sticky="ew", pady=3)
+            self.pick_buttons[key] = button
+
+        numbers = ttk.Frame(panel, style="Card.TFrame")
+        numbers.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        for column, (key, label) in enumerate((("control", "Control"), ("resilience", "Resilience %"),
+                                               ("cast", "Cast hold (s)"), ("nav", "UI Nav key"))):
+            numbers.columnconfigure(column, weight=1, uniform="numbers")
+            ttk.Label(numbers, text=label, style="CardMuted.TLabel").grid(row=0, column=column, sticky="w")
+            entry = ttk.Entry(numbers, width=6, textvariable=self.fields[key])
+            entry.grid(row=1, column=column, sticky="ew", padx=(0, 0 if column == 3 else 8), pady=(3, 0))
+            self.fields[key].trace_add("write", lambda *_: self.show_bar_size())
+            self.fisch_entries.append(entry)
+
+        self.bar_label = ttk.Label(panel, style="CardMuted.TLabel")
+        self.bar_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 4))
+        self.bar_picture = tk.Canvas(panel, height=20, bg=FIELD, highlightthickness=0)
+        self.bar_picture.grid(row=5, column=0, columnspan=2, sticky="ew")
+        self.bar_picture.bind("<Configure>", lambda _: self.show_bar_size())
+        ttk.Button(panel, text="How to set up Fisch", style="Link.TButton",
+                   command=self.fisch_help).grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        self.fisch_changed(None)
+
+    def fisch_help(self):
+        messagebox.showinfo("How to set up Fisch", (
+            "1. In Roblox's settings, turn on UI Navigation Toggle. Use the same key here.\n"
+            "2. Pick the rod and enchantments you really have. This doesn't change them in the game.\n"
+            "3. If the game shows different Control or Resilience, type the game's numbers.\n"
+            "4. Hold your rod and face open water.\n"
+            "5. Press F6 (fn + F6 on most Macs), then click into Roblox.\n\n"
+            "Reeling badly? Press F7 during a reel to save a test picture."))
 
     def fisch_settings(self):
         return {key: value.get() for key, value in self.fields.items()}
@@ -1221,15 +1538,26 @@ class App(tk.Tk):
             self.fields["resilience"].set(f"{RODS[rod][1]:.12g}")
         if self.fields["enchant"].get() in SOVEREIGN:
             self.fields["second"].set(NONE)  # sovereign enchantments use both slots
+        for name, button in self.pick_buttons.items():
+            button["text"] = f"{self.fields[name].get()}  \u25be"
         self.show_bar_size()
 
     def show_bar_size(self):
+        """Draw the reel with the bar size to expect in the game."""
+        if not hasattr(self, "bar_picture"):
+            return
+        picture = self.bar_picture
+        picture.delete("all")
         try:
-            text = f"Expected reel bar: {FischMacro(self.fisch_settings()).width:.0%} of the reel"
+            size = FischMacro(self.fisch_settings()).width
         except (ValueError, KeyError) as error:
-            text = str(error)
-        if hasattr(self, "bar_label"):
-            self.bar_label["text"] = text
+            self.bar_label["text"] = str(error)
+            return
+        self.bar_label["text"] = f"Reel bar size: about {size:.0%} of the reel"
+        width, height = picture.winfo_width(), 20
+        middle, half = width / 2, width * size / 2
+        picture.create_rectangle(middle - half, 3, middle + half, height - 3, fill=TEXT, outline="")
+        picture.create_rectangle(middle - 2, 0, middle + 2, height, fill=ACCENT, outline="")
 
     def test_picture(self):
         path = os.path.join(os.path.expanduser("~"), "RobloxMacroHub-test.png")
@@ -1297,6 +1625,7 @@ class App(tk.Tk):
                 "In System Settings > Privacy & Security > Screen Recording, turn on "
                 "Roblox Macro Hub. Then quit and reopen this app."))
             return
+        self.close_chooser()
         self.save()
         self.runner.start(job, hours)
 
@@ -1333,14 +1662,17 @@ class App(tk.Tk):
         self.version_label["text"] = f"Version {VERSION}" + (
             f", {self.updater.message}" if self.updater.message else "")
         self.update_button["text"] = "Restart to update" if self.updater.ready else "Check for updates"
-        self.update_button["state"] = "disabled" if running and self.updater.ready else "normal"
+        usual = "disabled" if running else "normal"
+        self.update_button["state"] = usual if self.updater.ready else "normal"
         self.status["text"] = self.runner.status
-        self.start_button["text"] = "Stop (F6)" if running else "Start (F6)"
-        self.steps["state"] = "disabled" if running else "normal"
-        for widget, usual in self.fisch_widgets:
-            widget["state"] = "disabled" if running else usual
-        self.picker["state"] = "disabled" if running else "readonly"
-        self.new_button["state"] = self.delete_button["state"] = "disabled" if running else "normal"
+        self.status["style"] = "Running.Status.TLabel" if running else "Status.TLabel"
+        self.start_button["text"] = "Stop  (F6)" if running else "Start  (F6)"
+        self.start_button["style"] = "Stop.TButton" if running else "Start.TButton"
+        self.steps["state"] = usual
+        second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
+        for widget in (self.picker, self.new_button, self.delete_button, *self.pick_buttons.values(),
+                       *self.fisch_entries):
+            widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
     def add_click(self):
         if self.current == FISCH:
