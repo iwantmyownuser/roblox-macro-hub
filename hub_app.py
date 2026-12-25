@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 3
+VERSION = 4
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
 LAUNCHER = os.environ.get("MACRO_HUB_LAUNCHER", os.path.abspath(__file__))
@@ -1194,10 +1194,10 @@ class App(tk.Tk):
         game = ttk.Frame(body, style="Card.TFrame", padding=12)
         game.pack(fill="x")
         game.columnconfigure(0, weight=1)
-        self.picker = ttk.Button(game, style="Game.TButton", command=self.pick_game)
-        self.picker.grid(row=0, column=0, sticky="ew")
-        self.new_button = ttk.Button(game, text="New", width=6, command=self.new_game)
-        self.new_button.grid(row=0, column=1, padx=(8, 0), sticky="ns")
+        self.picker = ttk.Button(game, text="\u2039 Games", width=9, command=self.open_home)
+        self.picker.grid(row=0, column=1, sticky="ns")
+        self.game_label = ttk.Label(game, style="Game.TLabel", padding=(4, 5))
+        self.game_label.grid(row=0, column=0, sticky="w")
         self.delete_button = ttk.Button(game, text="Delete", width=7, command=self.delete_game)
         self.delete_button.grid(row=0, column=2, padx=(6, 0), sticky="ns")
 
@@ -1235,13 +1235,15 @@ class App(tk.Tk):
                              highlightthickness=0, padx=10, pady=8, font=("Courier", self.base))
         self.steps.pack(fill="both", expand=True, pady=(10, 0))
         self.build_fisch(middle)
+        self.build_home()
         self.build_chooser()
 
         self.show()
+        self.open_home()
         # Closing the window keeps the watcher going. Quit really quits.
         self.protocol("WM_DELETE_WINDOW", self.hide)
         if sys.platform == "darwin":
-            self.createcommand("::tk::mac::ReopenApplication", self.open_window)
+            self.createcommand("::tk::mac::ReopenApplication", self.reopen)
             self.createcommand("::tk::mac::Quit", self.close)
         self.listener = threading.Thread(target=self.listen, daemon=True)
         self.listener.start()
@@ -1313,6 +1315,12 @@ class App(tk.Tk):
         else:
             self.updater.wake.set()
 
+    def reopen(self):
+        """The person opened the app themselves: start from the list of games."""
+        if self.state() == "withdrawn" and not self.runner.running:
+            self.open_home()
+        self.open_window()
+
     def open_window(self):
         self.deiconify()
         self.lift()
@@ -1369,7 +1377,7 @@ class App(tk.Tk):
                       foreground=[("disabled", FAINT)], relief=[("pressed", "flat")])
         button("TButton", LINE, HOVER, TEXT, padding=(8, 6))
         button("Pick.TButton", FIELD, LINE, TEXT, padding=(10, 7), anchor="w")
-        button("Game.TButton", FIELD, LINE, TEXT, padding=(12, 8), anchor="w", font=(family, base + 2, "bold"))
+        style.configure("Game.TLabel", background=CARD, font=(family, base + 4, "bold"))
         button("Link.TButton", CARD, CARD, ACCENT, padding=0, anchor="w")
         button("Start.TButton", ACCENT, "#ffa27c", BACK, padding=11, font=(family, base + 2, "bold"))
         button("Stop.TButton", LINE, HOVER, TEXT, padding=11, font=(family, base + 2, "bold"))
@@ -1385,12 +1393,66 @@ class App(tk.Tk):
                   indicatorbackground=[("active", LINE)])
         style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, borderwidth=0,
                         bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, rowheight=base * 2 + 6)
+        style.configure("Home.Treeview", rowheight=base * 4, font=(family, base + 2))
         style.map("Treeview", background=[("selected", HOVER)], foreground=[("selected", TEXT)])
         style.configure("Vertical.TScrollbar", background=LINE, troughcolor=CARD, bordercolor=CARD,
                         lightcolor=LINE, darkcolor=LINE, arrowcolor=MUTED)
         style.map("Vertical.TScrollbar", background=[("disabled", CARD), ("active", HOVER)])
 
-    # A searchable list that covers the window. Used for games, rods and enchantments.
+    # The first screen: every game, one click to open.
+    def build_home(self):
+        self.at_home = False
+        self.home = panel = ttk.Frame(self, padding=(20, 16, 20, 14))
+        head = ttk.Frame(panel)
+        head.pack(fill="x", pady=(0, 4))
+        ttk.Label(head, text="Roblox Macro Hub", style="Title.TLabel").pack(side="left")
+        self.home_version = ttk.Label(head, style="Muted.TLabel")
+        self.home_version.pack(side="right")
+        self.home_note = ttk.Label(panel, style="Muted.TLabel")
+        self.home_note.pack(anchor="w", pady=(0, 12))
+        footer = ttk.Frame(panel)
+        footer.pack(side="bottom", fill="x", pady=(12, 0))
+        self.new_button = ttk.Button(footer, text="Add a game", command=self.new_game)
+        self.new_button.pack(side="left")
+        ttk.Button(footer, text="Quit", width=5, command=self.close).pack(side="right")
+        self.home_update = ttk.Button(footer, command=self.update_clicked)
+        self.home_update.pack(side="right", padx=(0, 6))
+        area = ttk.Frame(panel, style="Card.TFrame", padding=6)
+        area.pack(fill="both", expand=True)
+        self.game_list = ttk.Treeview(area, columns=("detail",), show="tree", selectmode="browse",
+                                      style="Home.Treeview")
+        self.game_list.column("#0", width=250)
+        self.game_list.column("detail", width=170, anchor="e")
+        bar = ttk.Scrollbar(area, command=self.game_list.yview)
+        self.game_list.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.game_list.pack(side="left", fill="both", expand=True)
+        self.game_list.tag_configure("playing", foreground=ACCENT)
+        self.game_list.bind("<ButtonRelease-1>", lambda event: self.open_game(
+            self.game_list.identify_row(event.y)))
+        self.game_list.bind("<Motion>", lambda event: self.game_list.selection_set(
+            self.game_list.identify_row(event.y) or ()))
+
+    def open_home(self):
+        self.save()
+        self.close_chooser()
+        self.home_note["text"] = "Click a game to open its macro."
+        playing = self.links.get(self.watcher.game[0]) if self.watcher.game else None
+        self.game_list.delete(*self.game_list.get_children())
+        for index, name in enumerate(self.games):
+            detail = ("Playing now" if name == playing else
+                      "Auto-fishing" if name == FISCH else "Your own steps")
+            self.game_list.insert("", "end", iid=str(index), text=name, values=(detail,),
+                                  tags=("playing",) if name == playing else ())
+        self.at_home = True
+        self.home.place(x=0, y=0, relwidth=1, relheight=1)
+        self.home.lift()
+
+    def open_game(self, row):
+        if row:
+            self.switch(self.game_list.item(row, "text"))
+
+    # A searchable list that covers the window. Used for rods and enchantments.
     def build_chooser(self):
         self.chooser = panel = ttk.Frame(self, padding=(20, 16, 20, 14))
         top = ttk.Frame(panel)
@@ -1446,12 +1508,6 @@ class App(tk.Tk):
             self.close_chooser()
             self.chooser_done(name)
 
-    def pick_game(self):
-        def detail(name):
-            return "Auto-fishing" if name == FISCH else "Your steps"
-        self.open_chooser("Choose a game", [(name, detail(name)) for name in self.games],
-                          self.current, self.switch)
-
     def pick_fisch(self, key):
         def change(stats):
             parts = []
@@ -1479,7 +1535,9 @@ class App(tk.Tk):
 
     def show(self):
         self.close_chooser()
-        self.picker["text"] = f"{self.current}  \u25be"
+        self.home.place_forget()
+        self.at_home = False
+        self.game_label["text"] = self.current
         self.steps["state"] = "normal"
         self.steps.delete("1.0", "end")
         self.steps.insert("1.0", self.games[self.current])
@@ -1595,11 +1653,14 @@ class App(tk.Tk):
         self.links = {key: value for key, value in self.links.items() if value != name}
         self.current = next(iter(self.games))
         self.show()
-        self.save()
+        self.open_home()
 
     def toggle(self):
         if self.runner.running:
             self.runner.stop()
+            return
+        if self.at_home:
+            self.home_note["text"] = "Click a game first, then press Start."
             return
         try:
             if self.current == FISCH:
@@ -1642,7 +1703,7 @@ class App(tk.Tk):
             self.close()
             return
         if request:
-            self.open_window()
+            self.reopen()
         game = self.watcher.game
         if game != self.seen:
             self.seen = game
@@ -1662,6 +1723,8 @@ class App(tk.Tk):
         self.version_label["text"] = f"Version {VERSION}" + (
             f", {self.updater.message}" if self.updater.message else "")
         self.update_button["text"] = "Restart to update" if self.updater.ready else "Check for updates"
+        self.home_version["text"] = self.version_label["text"]
+        self.home_update["text"] = self.update_button["text"]
         usual = "disabled" if running else "normal"
         self.update_button["state"] = usual if self.updater.ready else "normal"
         self.status["text"] = self.runner.status
@@ -1670,11 +1733,13 @@ class App(tk.Tk):
         self.start_button["style"] = "Stop.TButton" if running else "Start.TButton"
         self.steps["state"] = usual
         second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
-        for widget in (self.picker, self.new_button, self.delete_button, *self.pick_buttons.values(),
+        for widget in (self.picker, self.delete_button, *self.pick_buttons.values(),
                        *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
     def add_click(self):
+        if self.at_home:
+            return
         if self.current == FISCH:
             self.test_picture()
             return
