@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 7
+VERSION = 8
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1423,7 +1423,10 @@ class App(tk.Tk):
                 connection, _ = self.server.accept()
                 with connection:
                     connection.settimeout(1)
-                    self.request = connection.recv(16)
+                    message = connection.recv(16)
+                    if not self.closing:
+                        self.request = message
+                        connection.sendall(b"ok")
             except TimeoutError:
                 pass
             except OSError:
@@ -1919,19 +1922,39 @@ class App(tk.Tk):
         self.destroy()
 
 
-def main():
-    """Run the app. True if it should start again with a new version."""
-    server = socket.socket()
-    if sys.platform != "win32":  # allow reopening straight after quitting
-        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    with server:
+def claim_port():
+    """Become the one running copy. None if another copy is open and took the message.
+
+    A copy that is just closing doesn't answer, so wait for it and then take over.
+    Nothing here may raise: the launcher would take that for a broken update.
+    """
+    for _ in range(40):
+        server = socket.socket()
         try:
+            if sys.platform != "win32":  # allow reopening straight after quitting
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             server.bind(("127.0.0.1", PORT))
             server.listen()
-        except OSError:  # already open: tell that copy what to do
-            with socket.create_connection(("127.0.0.1", PORT), 2) as other:
+            return server
+        except OSError:
+            server.close()
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), 1) as other:
                 other.sendall(b"quit" if "--quit" in sys.argv else b"show")
-            return False
+                if other.recv(2) == b"ok":
+                    return None
+        except OSError:
+            pass
+        time.sleep(0.25)
+    return None
+
+
+def main():
+    """Run the app. True if it should start again with a new version."""
+    server = claim_port()
+    if server is None:
+        return False
+    with server:
         if "--quit" in sys.argv:
             return False
         if "/AppTranslocation/" in LAUNCHER:
