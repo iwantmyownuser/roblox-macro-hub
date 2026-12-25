@@ -1,0 +1,1397 @@
+"""Roblox Macro Hub - one macro app with many games. Windows and Mac.
+Watches Roblox's own log to see which game you are in, then opens and selects it.
+
+Steps, one per line:
+    press e          tap a key
+    hold w 5         hold a key for 5 seconds
+    click 500 300    click that spot on the screen
+    wait 2           wait 2 seconds
+    # note           ignored
+"""
+import ctypes
+import hashlib
+import json
+import os
+import plistlib
+import re
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+import zlib
+from tkinter import messagebox, simpledialog, ttk
+
+VERSION = 2
+UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
+# The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
+LAUNCHER = os.environ.get("MACRO_HUB_LAUNCHER", os.path.abspath(__file__))
+UPDATE_DIR = os.environ.get("MACRO_HUB_UPDATES", "")
+SAVE_FILE = os.path.join(os.path.expanduser("~"), "RobloxMacroHub.json")
+PORT = 48731  # local only: stops two copies running at once
+BLANK = """# Write your steps here, one per line. Example:
+# hold w 3
+# press e
+# wait 2
+"""
+EXAMPLE = """# Example only. Replace with steps for your game.
+hold w 3
+press e
+wait 2
+hold s 3
+wait 5
+"""
+
+# ---------------------------------------------------------------- Windows
+if sys.platform == "win32":
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t]
+    user32.mouse_event.argtypes = [wintypes.DWORD, wintypes.LONG, wintypes.LONG,
+                                   wintypes.DWORD, ctypes.c_size_t]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.SetThreadExecutionState.argtypes = [wintypes.DWORD]
+    import winreg
+
+    LOG_DIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Roblox", "logs")
+    RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    HIDDEN = {"creationflags": 0x08000000}  # no console flash
+
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD),
+                    ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t),
+                    ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", wintypes.LONG),
+                    ("flags", wintypes.DWORD), ("exe", wintypes.WCHAR * 260)]
+
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for _name in ("Process32FirstW", "Process32NextW"):
+        getattr(kernel32, _name).argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+
+    def roblox_running():
+        snapshot = kernel32.CreateToolhelp32Snapshot(2, 0)
+        entry = ProcessEntry(size=ctypes.sizeof(ProcessEntry))
+        found, more = False, kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more and not found:
+            found = entry.exe.lower().startswith("robloxplayer")
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        kernel32.CloseHandle(snapshot)
+        return found
+
+    def set_autostart(on):
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            if on:
+                command = f'"{sys.executable}" "{LAUNCHER}" --background'
+                winreg.SetValueEx(key, "RobloxMacroHub", 0, winreg.REG_SZ, command)
+            else:
+                try:
+                    winreg.DeleteValue(key, "RobloxMacroHub")
+                except FileNotFoundError:
+                    pass
+
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+    except (OSError, AttributeError):
+        pass
+
+    KEYS = {c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
+    KEYS.update(space=0x20, enter=0x0D, tab=0x09, esc=0x1B, shift=0xA0, ctrl=0xA2,
+                left=0x25, up=0x26, right=0x27, down=0x28)
+    HOTKEYS = {"F6": 0x75, "F7": 0x76}
+
+    def key_event(name, down):
+        vk = KEYS[name]
+        flags = (0 if down else 2) | (1 if name in ("left", "up", "right", "down") else 0)
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), flags, 0)
+
+    def click_at(x, y):
+        user32.SetCursorPos(x, y)
+        user32.mouse_event(1, 1, 0, 0, 0)  # small nudge so Roblox sees the move
+        time.sleep(0.05)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        time.sleep(0.05)
+        user32.mouse_event(4, 0, 0, 0, 0)
+
+    def mouse_move(x, y):
+        user32.SetCursorPos(int(x), int(y))
+        user32.mouse_event(1, 1, 0, 0, 0)
+
+    def mouse_button(down):
+        user32.mouse_event(2 if down else 4, 0, 0, 0, 0)
+
+    user32.VkKeyScanW.argtypes = [wintypes.WCHAR]
+    user32.VkKeyScanW.restype = ctypes.c_short
+
+    def tap_char(char):
+        """Tap a typed character such as # on whatever keyboard layout is in use."""
+        code = user32.VkKeyScanW(char)
+        if code == -1:
+            return
+        vk, shift = code & 0xFF, code & 0x100
+        if shift:
+            key_event("shift", True)
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), 0, 0)
+        time.sleep(0.05)
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), 2, 0)
+        if shift:
+            key_event("shift", False)
+
+    gdi32 = ctypes.WinDLL("gdi32")
+    user32.GetDC.restype = wintypes.HDC
+    user32.GetDC.argtypes = [wintypes.HWND]
+    user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+    gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+    gdi32.SelectObject.restype = wintypes.HGDIOBJ
+    gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+    gdi32.BitBlt.argtypes = [wintypes.HDC] + [ctypes.c_int] * 4 + [
+        wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+    gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+                                ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+    gdi32.DeleteDC.argtypes = [wintypes.HDC]
+
+    def roblox_area():
+        """Screen position of the game picture: x, y, width, height."""
+        hwnd, rect, corner = user32.GetForegroundWindow(), wintypes.RECT(), wintypes.POINT()
+        if not hwnd or not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            return None
+        user32.ClientToScreen(hwnd, ctypes.byref(corner))
+        return (corner.x, corner.y, rect.right, rect.bottom) if rect.right > 200 else None
+
+    def grab(x, y, w, h):
+        """Copy part of the screen. Returns pixels (4 bytes each, blue first), width, height, row size."""
+        screen = user32.GetDC(None)
+        memory = gdi32.CreateCompatibleDC(screen)
+        bitmap = gdi32.CreateCompatibleBitmap(screen, w, h)
+        old = gdi32.SelectObject(memory, bitmap)
+        try:
+            gdi32.BitBlt(memory, 0, 0, w, h, screen, x, y, 0x00CC0020)
+            gdi32.SelectObject(memory, old)
+            header = ctypes.create_string_buffer(struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32,
+                                                             0, 0, 0, 0, 0, 0))
+            data = ctypes.create_string_buffer(w * h * 4)
+            gdi32.GetDIBits(memory, bitmap, 0, h, data, header, 0)
+            return data.raw, w, h, w * 4
+        finally:
+            gdi32.DeleteObject(bitmap)
+            gdi32.DeleteDC(memory)
+            user32.ReleaseDC(None, screen)
+
+    def can_see_screen():
+        return True
+
+    def hotkey_down(name):
+        return bool(user32.GetAsyncKeyState(HOTKEYS[name]) & 0x8000)
+
+    def roblox_in_front():
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)
+        exe = ""
+        if handle:
+            buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                exe = os.path.basename(buf.value).lower()
+            kernel32.CloseHandle(handle)
+        title = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, title, 256)
+        return exe.startswith("robloxplayer") or (
+            exe == "applicationframehost.exe" and title.value == "Roblox")
+
+    def keep_awake(on):
+        kernel32.SetThreadExecutionState(0x80000003 if on else 0x80000000)
+
+    def has_permission():
+        return True
+
+# -------------------------------------------------------------------- Mac
+elif sys.platform == "darwin":
+    app = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+
+    class CGPoint(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+    app.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    app.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+    app.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+    app.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, CGPoint, ctypes.c_uint32]
+    app.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    app.CGEventPost.restype = None
+    app.CFRelease.argtypes = [ctypes.c_void_p]
+    app.CFRelease.restype = None
+    app.CGEventSourceKeyState.argtypes = [ctypes.c_int32, ctypes.c_uint16]
+    app.CGEventSourceKeyState.restype = ctypes.c_bool
+    app.AXIsProcessTrustedWithOptions.argtypes = [ctypes.c_void_p]
+    app.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
+    app.CFDictionaryCreate.restype = ctypes.c_void_p
+    app.CFDictionaryCreate.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                       ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
+
+    KEYS = dict(a=0, s=1, d=2, f=3, h=4, g=5, z=6, x=7, c=8, v=9, b=11, q=12, w=13, e=14,
+                r=15, y=16, t=17, o=31, u=32, i=34, p=35, l=37, j=38, k=40, n=45, m=46,
+                enter=36, tab=48, space=49, esc=53, shift=56, ctrl=59,
+                left=123, right=124, down=125, up=126)
+    KEYS.update({"1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
+                 "9": 25, "7": 26, "8": 28, "0": 29})
+    HOTKEYS = {"F6": 97, "F7": 98}
+
+    def _post(event):
+        if event:
+            app.CGEventPost(0, event)
+            app.CFRelease(event)
+
+    def key_event(name, down):
+        _post(app.CGEventCreateKeyboardEvent(None, KEYS[name], down))
+
+    def click_at(x, y):
+        point = CGPoint(x, y)
+        for kind in (5, 1, 2):  # move, button down, button up
+            _post(app.CGEventCreateMouseEvent(None, kind, point, 0))
+            time.sleep(0.05)
+
+    _mouse = CGPoint(0, 0)
+
+    def mouse_move(x, y):
+        global _mouse
+        _mouse = CGPoint(x, y)
+        _post(app.CGEventCreateMouseEvent(None, 5, _mouse, 0))
+
+    def mouse_button(down):
+        _post(app.CGEventCreateMouseEvent(None, 1 if down else 2, _mouse, 0))
+
+    CHARS = {"\\": (42, False), "#": (20, True), "]": (30, False), "[": (33, False),
+             "`": (50, False), ";": (41, False), "'": (39, False), "=": (24, False), "-": (27, False)}
+
+    def tap_char(char):
+        code, shift = CHARS.get(char) or (KEYS.get(char), False)
+        if code is None:
+            return
+        for down in (True, False):
+            event = app.CGEventCreateKeyboardEvent(None, code, down)
+            if shift:
+                app.CGEventSetFlags(event, 0x20000)
+            _post(event)
+            time.sleep(0.05)
+
+    class CGRect(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double),
+                    ("w", ctypes.c_double), ("h", ctypes.c_double)]
+
+    def _declare(name, result, *arguments):
+        function = getattr(app, name)
+        function.restype, function.argtypes = result, list(arguments)
+
+    _ptr = ctypes.c_void_p
+    _declare("CGEventSetFlags", None, _ptr, ctypes.c_uint64)
+    _declare("CGWindowListCopyWindowInfo", _ptr, ctypes.c_uint32, ctypes.c_uint32)
+    _declare("CFArrayGetCount", ctypes.c_long, _ptr)
+    _declare("CFArrayGetValueAtIndex", _ptr, _ptr, ctypes.c_long)
+    _declare("CFDictionaryGetValue", _ptr, _ptr, _ptr)
+    _declare("CFStringGetCString", ctypes.c_bool, _ptr, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32)
+    _declare("CGRectMakeWithDictionaryRepresentation", ctypes.c_bool, _ptr, ctypes.POINTER(CGRect))
+    _declare("CGMainDisplayID", ctypes.c_uint32)
+    _declare("CGDisplayBounds", CGRect, ctypes.c_uint32)
+    _declare("CGImageGetWidth", ctypes.c_size_t, _ptr)
+    _declare("CGImageGetHeight", ctypes.c_size_t, _ptr)
+    _declare("CGImageGetBytesPerRow", ctypes.c_size_t, _ptr)
+    _declare("CGImageGetDataProvider", _ptr, _ptr)
+    _declare("CGDataProviderCopyData", _ptr, _ptr)
+    _declare("CFDataGetLength", ctypes.c_long, _ptr)
+    _declare("CFDataGetBytePtr", _ptr, _ptr)
+
+    def roblox_area():
+        """Screen position of the game picture: x, y, width, height."""
+        owner = _ptr.in_dll(app, "kCGWindowOwnerName")
+        bounds = _ptr.in_dll(app, "kCGWindowBounds")
+        windows = app.CGWindowListCopyWindowInfo(1 | 16, 0)
+        if not windows:
+            return None
+        best = None
+        try:
+            for index in range(app.CFArrayGetCount(windows)):
+                info = app.CFArrayGetValueAtIndex(windows, index)
+                name, rect = ctypes.create_string_buffer(256), CGRect()
+                title, box = app.CFDictionaryGetValue(info, owner), app.CFDictionaryGetValue(info, bounds)
+                if not title or not box:
+                    continue
+                app.CFStringGetCString(title, name, 256, 0x08000100)
+                app.CGRectMakeWithDictionaryRepresentation(box, ctypes.byref(rect))
+                if name.value == b"Roblox" and rect.w > 200 and (not best or rect.w * rect.h > best.w * best.h):
+                    best = rect
+        finally:
+            app.CFRelease(windows)
+        if not best:
+            return None
+        full = app.CGDisplayBounds(app.CGMainDisplayID())
+        bar = 0 if best.h >= full.h - 40 and best.w >= full.w else 28  # window title bar
+        return int(best.x), int(best.y + bar), int(best.w), int(best.h - bar)
+
+    def grab(x, y, w, h):
+        """Copy part of the screen. Returns pixels (4 bytes each, blue first), width, height, row size."""
+        _declare("CGWindowListCreateImage", _ptr, CGRect, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32)
+        image = app.CGWindowListCreateImage(CGRect(x, y, w, h), 1, 0, 0)
+        if not image:
+            raise OSError("macOS wouldn't let the app see the screen")
+        try:
+            copy = app.CGDataProviderCopyData(app.CGImageGetDataProvider(image))
+            try:
+                data = ctypes.string_at(app.CFDataGetBytePtr(copy), app.CFDataGetLength(copy))
+            finally:
+                app.CFRelease(copy)
+            return (data, app.CGImageGetWidth(image), app.CGImageGetHeight(image),
+                    app.CGImageGetBytesPerRow(image))
+        finally:
+            app.CFRelease(image)
+
+    def can_see_screen():
+        """Ask macOS for Screen Recording, which reading the reel bar needs."""
+        _declare("CGPreflightScreenCaptureAccess", ctypes.c_bool)
+        _declare("CGRequestScreenCaptureAccess", ctypes.c_bool)
+        return app.CGPreflightScreenCaptureAccess() or app.CGRequestScreenCaptureAccess()
+
+    def hotkey_down(name):
+        return app.CGEventSourceKeyState(1, HOTKEYS[name])
+
+    def roblox_in_front():
+        try:
+            front = subprocess.run(["lsappinfo", "front"], capture_output=True,
+                                   text=True, timeout=3).stdout.strip()
+            info = subprocess.run(["lsappinfo", "info", "-only", "name", front],
+                                  capture_output=True, text=True, timeout=3).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+        # Exact match: this app's own name also contains "Roblox".
+        return re.search(r'="Roblox"', info) is not None
+
+    LOG_DIR = os.path.expanduser("~/Library/Logs/Roblox")
+    AGENT = os.path.expanduser("~/Library/LaunchAgents/com.robloxmacrohub.app.plist")
+    HIDDEN = {}
+
+    def roblox_running():
+        return subprocess.run(["pgrep", "-x", "RobloxPlayer"], capture_output=True).returncode == 0
+
+    def set_autostart(on):
+        if on:
+            bundle = LAUNCHER.split("/Contents/")[0]
+            os.makedirs(os.path.dirname(AGENT), exist_ok=True)
+            with open(AGENT, "wb") as file:
+                plistlib.dump({"Label": "com.robloxmacrohub.app", "RunAtLoad": True,
+                               "ProgramArguments": ["/usr/bin/open", "-g", bundle,
+                                                    "--args", "--background"]}, file)
+        elif os.path.exists(AGENT):
+            os.remove(AGENT)
+
+    _caffeinate = None
+
+    def keep_awake(on):
+        global _caffeinate
+        if on:
+            _caffeinate = subprocess.Popen(["caffeinate", "-di", "-w", str(os.getpid())])
+        elif _caffeinate:
+            _caffeinate.terminate()
+            _caffeinate = None
+
+    def has_permission():
+        """Ask macOS, which shows its own permission prompt if needed."""
+        prompt = ctypes.c_void_p.in_dll(app, "kAXTrustedCheckOptionPrompt")
+        true = ctypes.c_void_p.in_dll(app, "kCFBooleanTrue")
+        options = app.CFDictionaryCreate(None, ctypes.byref(prompt), ctypes.byref(true), 1, None, None)
+        trusted = app.AXIsProcessTrustedWithOptions(options)
+        app.CFRelease(options)
+        return trusted
+
+else:
+    sys.exit("This app only runs on Windows and Mac.")
+
+
+# ------------------------------------------------------------------ Steps
+def parse_steps(text):
+    """Turn the text into a list of steps, or raise ValueError naming the bad line."""
+    steps = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        parts = raw.split("#")[0].lower().split()
+        if not parts:
+            continue
+        try:
+            if parts[0] == "press" and len(parts) == 2 and parts[1] in KEYS:
+                steps.append(("press", parts[1]))
+            elif parts[0] == "hold" and len(parts) == 3 and parts[1] in KEYS:
+                steps.append(("hold", parts[1], seconds(parts[2])))
+            elif parts[0] == "wait" and len(parts) == 2:
+                steps.append(("wait", seconds(parts[1])))
+            elif parts[0] == "click" and len(parts) == 3:
+                steps.append(("click", int(parts[1]), int(parts[2])))
+            else:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"Line {number} isn't a valid step:\n{raw.strip()}") from None
+    if not steps:
+        raise ValueError("Add at least one step first.")
+    return steps
+
+
+def seconds(text):
+    value = float(text)
+    if not 0 <= value <= 86400:
+        raise ValueError
+    return value
+
+
+def fetch_json(url):
+    """curl ships with both Windows and macOS and uses the system's certificates."""
+    result = subprocess.run(["curl", "-s", "-m", "10", url], capture_output=True, **HIDDEN)
+    return json.loads(result.stdout)
+
+
+class Updater(threading.Thread):
+    """Downloads new versions of this file from GitHub. The app decides when to restart."""
+    EVERY = 3 * 3600
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.ready = False
+        self.closing = False
+        self.message = ""
+        self.wake = threading.Event()
+
+    def run(self):
+        while not self.closing:
+            try:
+                self.check()
+            except Exception:
+                self.message = "couldn't check for updates"
+            self.wake.wait(self.EVERY)
+            self.wake.clear()
+
+    @staticmethod
+    def download(name):
+        return subprocess.run(["curl", "-fsSL", "-m", "60", UPDATE_URL + name],
+                              capture_output=True, check=True, **HIDDEN).stdout
+
+    def check(self):
+        if self.ready or not UPDATE_DIR:
+            return
+        self.message = "checking for updates"
+        latest = json.loads(self.download("version.json"))
+        if int(latest["version"]) <= VERSION or latest["sha256"] in self.rejected():
+            self.message = "up to date"
+            return
+        code = self.download("hub_app.py")
+        if hashlib.sha256(code).hexdigest() != latest["sha256"]:
+            self.message = "update incomplete, trying again later"
+            return
+        compile(code, "hub_app.py", "exec")
+        os.makedirs(UPDATE_DIR, exist_ok=True)
+        target = os.path.join(UPDATE_DIR, "hub_app.py")
+        with open(target + ".new", "wb") as file:
+            file.write(code)
+        os.replace(target + ".new", target)
+        self.message = "update ready"
+        self.ready = True
+
+    @staticmethod
+    def rejected():
+        """Updates that failed to run on this computer."""
+        try:
+            with open(os.path.join(UPDATE_DIR, "failed.txt"), encoding="utf-8") as file:
+                return file.read().split()
+        except OSError:
+            return []
+
+
+class GameWatcher(threading.Thread):
+    """Reads Roblox's log file to learn which game is open. Read only."""
+    JOIN = re.compile(rb"! Joining game '[0-9a-f-]+' place (\d+)")
+    UNIVERSE = re.compile(rb"game_join_loadtime.*universeid:(\d+)")
+    LEAVE = re.compile(rb"Time to disconnect replication data|leaveUGCGameInternal")
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.game = None    # (id, name) once known
+        self.left = False   # True after leaving a game or being disconnected
+        self.names = {}
+        self.closing = False
+        self.reset(None)
+
+    def reset(self, path):
+        self.path, self.offset, self.rest = path, 0, b""
+        self.place = self.universe = None
+
+    def run(self):
+        while not self.closing:
+            try:
+                self.poll()
+            except Exception:
+                pass  # log rotated, no internet, etc: try again next time
+            time.sleep(1.5)
+
+    def poll(self):
+        if not roblox_running():
+            self.reset(None)
+            self.game, self.left = None, False
+            return
+        logs = [os.path.join(LOG_DIR, name) for name in os.listdir(LOG_DIR)
+                if "player" in name.lower() and name.endswith(".log")]
+        if not logs:
+            return
+        newest = max(logs, key=os.path.getmtime)
+        if newest != self.path:
+            self.reset(newest)
+        with open(newest, "rb") as file:
+            file.seek(self.offset)
+            data = file.read()
+        self.offset += len(data)
+        *lines, self.rest = (self.rest + data).split(b"\n")
+        for line in lines:
+            if match := self.JOIN.search(line):
+                self.place, self.universe, self.left = match[1].decode(), None, False
+            elif match := self.UNIVERSE.search(line):
+                self.universe = match[1].decode()
+            elif self.LEAVE.search(line):
+                self.place, self.universe, self.left = None, None, True
+        if not self.place:
+            self.game = None
+            return
+        if not self.universe:
+            self.universe = str(fetch_json(
+                f"https://apis.roblox.com/universes/v1/places/{self.place}/universe")["universeId"])
+        if self.universe not in self.names:
+            try:
+                self.names[self.universe] = fetch_json(
+                    f"https://games.roblox.com/v1/games?universeIds={self.universe}")["data"][0]["name"].strip()
+            except (ValueError, KeyError, IndexError, OSError):
+                self.names[self.universe] = f"Roblox game {self.place}"
+        self.game = (self.universe, self.names[self.universe])
+
+
+# ------------------------------------------------------------------ Fisch
+# Control and Resilience from public Fisch guides (December 2026). If a rod shows
+# different numbers in the game, type the game's numbers into the app.
+RODS = {}
+for _line in """
+Abyssal Specter Rod|0.3|70
+Antler Rod|0.02|-4
+Arctic Rod|0.06|15
+Astralhook Rod|0.2|20
+Astral Rod|0.05|5
+Auric Rod|0.05|20
+Aurora Rod|0.06|6
+Avalanche Rod|0.15|10
+Brick Built Rod|0.1|10
+Brick Rod|0.35|35
+Buddy Bond Rod|0|0
+Candy Cane Rod|0.01|-2
+Carbon Rod|0.05|10
+Carrot Rod|0.15|25
+Celestial Rod|0.21|25
+Cerulean Fang Rod|0.25|35
+Challenger's Rod|0.2|15
+Champions Rod|0.25|20
+Clickbait Caster|0.25|30
+Crystalized Rod|0.15|15
+Depthseeker Rod|0.17|25
+Destiny Rod|0.2|10
+Duskwire|-0.2|175
+Egg Rod|0.15|15
+Ethereal Prism Rod|0.25|40
+Event Horizon Rod|0.05|5
+Evil Pitchfork|-0.1|-10
+Experimental Rod|0.123|12.35
+Fallen Snowblade|0.39|15
+Fang of the Eclipse|0.15|20
+Fast Rod|0.05|-5
+Firework Rod|0.15|15
+Fischer's Rod|0.05|5
+Fish Photographer|0.3|40
+Fischmas Rod|0.05|15
+Fixer's Rod|0.3|10
+Flimsy Rod|0|0
+Fortune Rod|0.05|10
+Friendly Rod|0.05|40
+Frost Warden Rod|0.05|15
+Frostbane Rod|0.05|35
+Frostfire Rod|0.08|12
+Fungal Rod|0|20
+Great Dreamer Rod|0.17|17
+Great Rod of Oscar|0.1|10
+Haunted Rod|0.05|0
+Heaven's Rod|0.2|30
+Ice Warpers Rod|0.15|20
+Kings Rod|0.15|35
+Kraken Rod|0.2|15
+Krampus's Rod|0.15|8
+Leviathan's Fang Rod|0.1|5
+Long Rod|-0.1|20
+Lucky Rod|0.07|7
+Luminescent Oath|0.18|10
+Magma Rod|0.15|0
+Magnet Rod|0.05|0
+Masterline Rod|0.15|50
+Midas Rod|0.1|-30
+Mission Specialist's Rod|0.1|40
+Mythical Rod|0.05|0.05
+nilCaster|0.101|10.1
+Nocturnal Rod|0|0
+No-Life Rod|0.23|10
+North-Star Rod|0.04|12
+Onirifalx|0.17|-999999999
+Paintbrush|0.123|45
+Paleontologist's Rod|0.1|10
+Paper Fan Rod|-0.05|10
+Patriot Rod|0.04|7
+Pen Rod|0.15|10
+Phoenix Rod|0.02|15
+Plastic Rod|0|10
+Popsicle Rod|0|0
+Poseidon Rod|0.2|40
+Precision Rod|0|15
+Rainbow Cluster Rod|0|25
+Rapid Rod|0|9
+Reinforced Rod|0.1|15
+Relic Rod|-0.1|35
+Resourceful Rod|-0.01|10
+Riptide Rod|0.05|20
+Rod of the Cosmos|0.1|10
+Rod Of The Depths|0.15|10
+Rod Of The Eternal King|0.175|15
+Rod Of The Exalted One|0.15|20
+Rod Of The Forgotten Fang|0.22|25
+Rod Of The Zenith|-0.1|12
+Rod Of Time|0.05|20
+Rose Rend|0.15|15
+Ruinous Oath|0.08|25
+Scarlet Ravager|0.2|20
+Scarlet Spincaster Rod|-0.2|150
+Scurvy Rod|0|15
+Seasons Rod|0.03|20
+Seraphic Rod|0.25|20
+Shamrock Rod|0.15|10
+Smurf Rod|0.1|10
+Sovereign Doombringer|0.15|10
+Spiritbinder|0.03|5
+Steady Rod|0.05|30
+Stone Rod|0.2|5
+Summit Rod|0.25|15
+Sunken Rod|0.15|15
+Superstar Rod|0.1|15
+Tempest Rod|0.15|40
+The Boom Ball|0.5|-500
+The Lost Rod|0.08|20
+Tidal Wave Rod|0.1|20
+Training Rod|0.2|20
+Trident Rod|0.05|0
+Tryhard Rod|-0.37|-500
+View Smasher|0.25|25
+Volcanic Rod|0.1|15
+Voyager Rod|0.08|20
+Wicked Fang Rod|0|15
+Wildflower Rod|0.17|17
+Wingripper|0.22|22
+Wisdom Rod|-0.02|40
+Zeus Rod|0.05|20
+""".strip().splitlines():
+    _name, _control, _resilience = _line.split("|")
+    RODS[_name] = (float(_control), float(_resilience))
+
+# name: (Control, Resilience) change
+ENCHANTS = {name: (0, 0) for name in (
+    "Abyssal, Anomalous, Blessed, Blood Reckoning, Breezed, Chaotic, Chronos, Clever, Ferocious, "
+    "Flashline, Ghastly, Greed, Hasty, Hunter, Immortal, Insight, Lucky, Momentum, Mutated, Noir, "
+    "Pharaoh's Curse, Piercing, Putrid, Scavenger, Scrapper, Sea King, Sea Overlord, Storming, "
+    "Swift, Wormhole").split(", ")}
+ENCHANTS.update({
+    "Controlled": (0.15, 0), "Divine": (0, 20), "Long": (0, 35), "Quality": (0, 10),
+    "Resilient": (0, 35), "Steady": (0.05, 0), "Unbreakable": (0.1, 0), "Herculean": (0.2, 0),
+    "Mystical": (0, 45), "Quantum": (0, 25), "Rage": (0, -20), "Fractured": (-0.1, 0),
+    "Weak": (0, -10), "Wobbly": (-0.05, 0)})
+SOVEREIGN = {  # these take both enchantment slots
+    "Steady Crown": (0.1, 25), "Glimmering Crown": (0, 0), "Stonewake Crown": (0, 35),
+    "Immortal Might": (0, 0), "Magnitude Might": (0.25, 35), "Swift Might": (0, 0),
+    "Menacing Spirit": (0, 0), "Starforged Spirit": (0, 15), "Propensity Spirit": (0, 0)}
+SECOND = {
+    "Cryogenic": (0, 0), "Eerie": (0, 0), "Frightful": (0, -20), "Glittered": (0, 0),
+    "Overclocked": (0, 0), "Peppermint": (0, 0), "Sea Prince": (0, 0), "Spooky": (0.1, 0),
+    "Tenacity": (0, 0), "Tryhard": (-0.1, 0), "Vicious": (0, 0), "Wise": (0, 0)}
+NONE, OTHER = "None", "Other (not listed)"
+FISCH = "Fisch"
+FISCH_DEFAULTS = {"rod": "Flimsy Rod", "enchant": NONE, "second": NONE, "control": "0",
+                  "resilience": "0", "cast": "0.5", "nav": "\\"}
+
+
+class FischMacro:
+    """Cast, shake, reel, repeat. Only looks at the screen and presses keys and the mouse."""
+    # Where the reel bar sits, as fractions of the game picture.
+    LEFT, RIGHT, MIDDLE = 0.3016, 0.6985, 0.851
+    FISH = (0x43, 0x4B, 0x5B)  # the thin fish marker
+    BITE_LIMIT = 60            # seconds before casting again
+
+    def __init__(self, settings):
+        def number(key, low, high, label):
+            try:
+                value = float(settings[key])
+                if low <= value <= high:
+                    return value
+            except ValueError:
+                pass
+            raise ValueError(f"{label} must be a number, like {FISCH_DEFAULTS[key]}.")
+        control = number("control", -1, 1, "Control")
+        resilience = number("resilience", -1e10, 1e4, "Resilience")
+        self.cast_time = number("cast", 0.05, 5, "Cast hold")
+        self.nav = settings["nav"].strip().lower()
+        if len(self.nav) != 1:
+            raise ValueError("UI Navigation key must be one character, like \\ or #.")
+        first = ENCHANTS.get(settings["enchant"]) or SOVEREIGN.get(settings["enchant"]) or (0, 0)
+        second = SECOND.get(settings["second"], (0, 0))
+        # A rod with 0 Control has a bar 30% as wide as the reel.
+        self.width = min(0.95, max(0.05, 0.3 + control + first[0] + second[0]))
+        resilience += first[1] + second[1]
+        # Low Resilience means a jumpier fish, so aim further ahead of it.
+        self.lead = min(0.12, max(0.02, 0.09 - resilience * 0.001))
+        self.press_nav = True
+
+    def look(self, area):
+        """Find the fish marker and the white bar, as 0..1 along the reel. None if not seen."""
+        x, y, w, h = area
+        left = x + round(w * self.LEFT)
+        data, width, height, row = grab(left, y + round(h * self.MIDDLE) - 4,
+                                        round(w * (self.RIGHT - self.LEFT)), 9)
+        rows = [row * line for line in (0, height // 2, height - 1)]
+        fish_r, fish_g, fish_b = self.FISH
+        fish, white = [], []
+        for column in range(0, width):
+            dark = bright = 0
+            for start in rows:
+                b, g, r = data[start + column * 4: start + column * 4 + 3]
+                if b > 234 and g > 234 and r > 234:
+                    bright += 1
+                elif abs(r - fish_r) < 9 and abs(g - fish_g) < 9 and abs(b - fish_b) < 9:
+                    dark += 1
+            if dark >= 2:
+                fish.append(column)
+            elif bright >= 2:
+                white.append(column)
+        fish = self.biggest_group(fish, width * 0.01)
+        white = self.biggest_group(white, width * 0.06)
+        marker = (fish[0] + fish[-1]) / 2 / width if 1 <= len(fish) <= width * 0.06 else None
+        bar = (white[0] + white[-1]) / 2 / width if len(white) >= width * 0.04 else None
+        return marker, bar
+
+    @staticmethod
+    def biggest_group(columns, gap):
+        groups = []
+        for column in columns:
+            if groups and column - groups[-1][-1] <= gap:
+                groups[-1].append(column)
+            else:
+                groups.append([column])
+        return max(groups, key=len, default=[])
+
+    def cycle(self, run):
+        """One fish. True once a reel has been played."""
+        area = roblox_area()
+        if not area:
+            run._sleep(0.5)
+            return False
+        if None not in self.look(area):  # already reeling, for example after a pause
+            return self.reel(run, area)
+        run.say("casting")
+        x, y, w, h = area
+        mouse_move(x + w // 2, y + int(h * 0.45))
+        run._sleep(0.15)
+        if not run._active():
+            return False
+        mouse_button(True)
+        try:
+            run._sleep(self.cast_time)
+        finally:
+            mouse_button(False)
+        run._sleep(1.2)
+        if not run._active():
+            return False
+        run.say("shaking")
+        if self.press_nav:
+            tap_char(self.nav)
+        self.press_nav = True
+        end = time.monotonic() + self.BITE_LIMIT
+        while run._active() and time.monotonic() < end:
+            if None not in self.look(area):
+                return self.reel(run, area)
+            for key in ("s", "enter"):
+                key_event(key, True)
+                time.sleep(0.02)
+                key_event(key, False)
+            time.sleep(0.04)
+        # Navigation may still be on, so don't toggle it off on the next cast.
+        self.press_nav = False
+        return False
+
+    def reel(self, run, area):
+        run.say("reeling")
+        holding = False
+        seen = before = time.monotonic()
+        started = seen
+        bar = fish = 0.5
+        bar_speed = fish_speed = 0.0
+        try:
+            while run._active() and time.monotonic() - started < 180:
+                new_fish, new_bar = self.look(area)
+                now = time.monotonic()
+                step, before = max(now - before, 0.001), now
+                if new_fish is None and new_bar is None:
+                    if now - seen > 0.8:
+                        break
+                    time.sleep(0.01)
+                    continue
+                seen = now
+                if new_bar is not None:
+                    bar_speed += 0.5 * ((new_bar - bar) / step - bar_speed)
+                    bar = new_bar
+                if new_fish is not None:
+                    fish_speed += 0.3 * ((new_fish - fish) / step - fish_speed)
+                    fish = new_fish
+                # The bar can't be centred on a fish near the ends of the reel.
+                half = self.width / 2
+                target = min(1 - half, max(half, fish + fish_speed * self.lead))
+                want = target - bar - bar_speed * 0.2 > 0
+                if want != holding:
+                    mouse_button(want)
+                    holding = want
+                time.sleep(0.006)
+        finally:
+            if holding:
+                mouse_button(False)
+        run._sleep(2)
+        return True
+
+
+def save_picture(path):
+    """Save what the macro sees, to check it's looking at the right place."""
+    area = roblox_area()
+    data, width, height, row = grab(*area)
+    lines = []
+    for line in range(height):
+        pixels = data[line * row: line * row + width * 4]
+        rgb = bytearray(width * 3)
+        rgb[0::3], rgb[1::3], rgb[2::3] = pixels[2::4], pixels[1::4], pixels[0::4]
+        lines.append(b"\0" + rgb)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    with open(path, "wb") as file:
+        file.write(b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(b"".join(lines), 6)) + chunk(b"IEND", b""))
+
+
+class Runner:
+    """Repeats the steps in the background. Pauses when Roblox isn't in front."""
+
+    def __init__(self, watcher):
+        self.watcher = watcher
+        self.stop_event = threading.Event()
+        self.thread = None
+        self.status = "Stopped"
+
+    @property
+    def running(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self, job, hours):
+        if self.running:
+            return
+        self.stop_event.clear()
+        self.end = time.monotonic() + hours * 3600 if hours else None
+        self.checked, self.front = 0, False
+        self.thread = threading.Thread(target=self._run, args=(job,), daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+
+    def _active(self):
+        if self.end and time.monotonic() >= self.end:
+            self.stop_event.set()
+        if time.monotonic() - self.checked > 1:
+            self.front = roblox_in_front()
+            self.checked = time.monotonic()
+        return self.front and not self.watcher.left and not self.stop_event.is_set()
+
+    def _sleep(self, duration):
+        """Wait, but end early if stopped or Roblox loses focus."""
+        end = time.monotonic() + duration
+        while self._active():
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            self.stop_event.wait(min(left, 0.1))
+
+    def say(self, doing):
+        self.status = f"Running: {doing} ({self.loops} {self.unit} done)"
+
+    def _run(self, job):
+        self.loops, reason = 0, "Stopped"
+        self.unit = "reels" if isinstance(job, FischMacro) else "loops"
+        try:
+            keep_awake(True)
+            while not self.stop_event.is_set():
+                if self.unit == "reels":
+                    if self._wait_until_active():
+                        self.loops += bool(job.cycle(self))
+                    continue
+                for step in job:
+                    if not self._wait_until_active():
+                        break
+                    self.say(" ".join(map(str, step)))
+                    self._do(step)
+                    self._sleep(0.1)
+                else:
+                    self.loops += 1
+        except Exception as error:
+            reason = f"Stopped by an error: {error}"
+        finally:
+            keep_awake(False)
+            self.status = f"{reason} ({self.loops} {self.unit} done)"
+
+    def _wait_until_active(self):
+        while not self._active() and not self.stop_event.is_set():
+            why = "not in a game" if self.watcher.left else "click into Roblox"
+            self.status = f"Paused: {why} ({self.loops} {self.unit} done)"
+            self.stop_event.wait(0.2)
+        return not self.stop_event.is_set()
+
+    def _do(self, step):
+        kind = step[0]
+        if kind == "wait":
+            self._sleep(step[1])
+        elif kind == "click":
+            click_at(step[1], step[2])
+        else:
+            key_event(step[1], True)
+            try:
+                self._sleep(0.08 if kind == "press" else step[2])
+            finally:
+                key_event(step[1], False)
+
+
+# -------------------------------------------------------------------- GUI
+class App(tk.Tk):
+    def __init__(self, server, hidden=False):
+        super().__init__()
+        if hidden:
+            self.withdraw()
+        self.server = server
+        self.closing = self.restart = False
+        self.request = None
+        self.seen = None
+        self.title("Roblox Macro Hub")
+        self.geometry("500x630")
+        self.minsize(400, 420)
+        self.watcher = GameWatcher()
+        self.updater = Updater()
+        self.runner = Runner(self.watcher)
+        self.pressed = {"F6": False, "F7": False}
+        self.games = self.load()
+        self.current = next(iter(self.games))
+
+        top = ttk.Frame(self, padding=10)
+        top.pack(fill="x")
+        ttk.Label(top, text="Game").pack(side="left")
+        self.picker = ttk.Combobox(top, state="readonly", width=22)
+        self.picker.pack(side="left", padx=6, fill="x", expand=True)
+        self.picker.bind("<<ComboboxSelected>>", lambda _: self.switch(self.picker.get()))
+        self.new_button = ttk.Button(top, text="New", width=7, command=self.new_game)
+        self.new_button.pack(side="left")
+        self.delete_button = ttk.Button(top, text="Delete", width=7, command=self.delete_game)
+        self.delete_button.pack(side="left", padx=(4, 0))
+
+        middle = ttk.Frame(self, padding=(10, 0))
+        middle.pack(fill="both", expand=True)
+        self.steps_panel = ttk.Frame(middle)
+        ttk.Label(self.steps_panel, justify="left", text=(
+            "One step per line, repeated until you stop it:\n"
+            "press e   |   hold w 5   |   click 500 300   |   wait 2\n"
+            "F7 adds a click step where your mouse is.")).pack(anchor="w")
+        self.steps = tk.Text(self.steps_panel, height=12, undo=True, font=("Courier", 13))
+
+        self.steps.pack(fill="both", expand=True, pady=8)
+        self.build_fisch(middle)
+
+        bottom = ttk.Frame(self, padding=(10, 0, 10, 10))
+        bottom.pack(fill="x")
+        ttk.Label(bottom, text="Stop after (hours, 0 = never)").pack(side="left")
+        self.hours = ttk.Entry(bottom, width=5)
+        self.hours.insert(0, "8")
+        self.hours.pack(side="left", padx=6)
+        self.start_button = ttk.Button(bottom, text="Start (F6)", command=self.toggle)
+        self.start_button.pack(side="right")
+        self.status = ttk.Label(self, padding=10, text="Stopped")
+        self.status.pack(anchor="w")
+
+        updates = ttk.Frame(self, padding=(10, 0, 10, 6))
+        updates.pack(fill="x")
+        self.version_label = ttk.Label(updates)
+        self.version_label.pack(side="left")
+        self.update_button = ttk.Button(updates, command=self.update_clicked)
+        self.update_button.pack(side="right")
+
+        footer = ttk.Frame(self, padding=(10, 0, 10, 10))
+        footer.pack(fill="x")
+        self.auto = tk.BooleanVar(value=self.autostart)
+        ttk.Checkbutton(footer, text="Open by itself when I join a game", variable=self.auto,
+                        command=self.change_autostart).pack(side="left")
+        ttk.Button(footer, text="Quit", width=6, command=self.close).pack(side="right")
+
+        self.show()
+        # Closing the window keeps the watcher going. Quit really quits.
+        self.protocol("WM_DELETE_WINDOW", self.hide)
+        if sys.platform == "darwin":
+            self.createcommand("::tk::mac::ReopenApplication", self.open_window)
+            self.createcommand("::tk::mac::Quit", self.close)
+        self.listener = threading.Thread(target=self.listen, daemon=True)
+        self.listener.start()
+        self.watcher.start()
+        self.updater.start()
+        self.change_autostart()
+        self.after(50, self.tick)
+
+    def load(self):
+        self.fisch = dict(FISCH_DEFAULTS)
+        self.links, self.autostart = {}, True  # links: Roblox game id -> name in the list
+        try:
+            with open(SAVE_FILE, encoding="utf-8") as file:
+                data = json.load(file)
+            games = data.get("games")
+            if isinstance(games, dict):
+                self.links = dict(data.get("links", {}))
+                self.autostart = bool(data.get("autostart", True))
+                self.fisch.update({key: str(value) for key, value in data.get("fisch", {}).items()
+                                   if key in FISCH_DEFAULTS})
+            else:
+                games = data  # file from the first version
+            if games:
+                return {FISCH: "", **{str(name): str(text) for name, text in games.items()}}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError, TypeError):
+            try:
+                os.replace(SAVE_FILE, SAVE_FILE + ".broken")  # keep it, don't overwrite it
+            except OSError:
+                pass
+        return {FISCH: "", "Example game": EXAMPLE}
+
+    def save(self):
+        self.games[self.current] = self.steps.get("1.0", "end-1c")
+        try:
+            with open(SAVE_FILE, "w", encoding="utf-8") as file:
+                json.dump({"games": self.games, "links": self.links,
+                           "fisch": self.fisch_settings(),
+                           "autostart": self.auto.get()}, file, indent=2)
+        except OSError as error:
+            messagebox.showerror("Couldn't save", str(error))
+
+    def change_autostart(self):
+        try:
+            set_autostart(self.auto.get())
+        except OSError as error:
+            messagebox.showerror("Couldn't change this setting", str(error))
+        self.save()
+
+    def listen(self):
+        """A second launch, or the uninstaller, talks to this copy."""
+        self.server.settimeout(0.3)
+        while not self.closing:
+            try:
+                connection, _ = self.server.accept()
+                with connection:
+                    connection.settimeout(1)
+                    self.request = connection.recv(16)
+            except TimeoutError:
+                pass
+            except OSError:
+                time.sleep(0.2)
+
+    def update_clicked(self):
+        if self.updater.ready:
+            self.restart = True
+            self.close()
+        else:
+            self.updater.wake.set()
+
+    def open_window(self):
+        self.deiconify()
+        self.lift()
+        self.attributes("-topmost", True)
+        self.after(500, lambda: self.attributes("-topmost", False))
+
+    def hide(self):
+        self.save()
+        self.withdraw()
+
+    def joined(self, game):
+        """Select the game that was just opened, adding it if it's new."""
+        game_id, name = game
+        if re.search(r"\bfisch\b", name, re.IGNORECASE):
+            self.links[game_id] = FISCH
+        known = self.links.get(game_id)
+        if self.runner.running:
+            if known == self.current:
+                return  # rejoined or teleported inside the same game: carry on
+            self.runner.stop()
+            self.runner.thread.join(2)
+        self.save()
+        if known not in self.games:
+            known = name
+            self.games.setdefault(name, BLANK)
+            self.links[game_id] = name
+        self.current = known
+        self.show()
+        self.save()
+        if self.auto.get():
+            self.open_window()
+
+    def show(self):
+        self.picker["values"] = list(self.games)
+        self.picker.set(self.current)
+        self.steps["state"] = "normal"
+        self.steps.delete("1.0", "end")
+        self.steps.insert("1.0", self.games[self.current])
+        is_fisch = self.current == FISCH
+        (self.steps_panel if is_fisch else self.fisch_panel).pack_forget()
+        (self.fisch_panel if is_fisch else self.steps_panel).pack(fill="both", expand=True)
+
+    def build_fisch(self, parent):
+        self.fisch_panel = panel = ttk.Frame(parent)
+        panel.columnconfigure(1, weight=1)
+        self.fields, self.fisch_widgets = {}, []
+        rows = (("rod", "Rod", [*sorted(RODS, key=str.lower), OTHER]),
+                ("enchant", "Enchantment", [NONE, *sorted(ENCHANTS), *SOVEREIGN, OTHER]),
+                ("second", "Secondary enchantment", [NONE, *SECOND, OTHER]),
+                ("control", "Rod Control", None), ("resilience", "Rod Resilience %", None),
+                ("cast", "Cast hold (seconds)", None), ("nav", "UI Navigation key", None))
+        for row, (key, label, choices) in enumerate(rows):
+            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 10))
+            self.fields[key] = tk.StringVar(value=self.fisch[key])
+            if choices:
+                widget = ttk.Combobox(panel, state="readonly", values=choices, textvariable=self.fields[key])
+                widget.bind("<<ComboboxSelected>>", lambda _, key=key: self.fisch_changed(key))
+                widget.grid(row=row, column=1, sticky="ew")
+            else:
+                widget = ttk.Entry(panel, width=8, textvariable=self.fields[key])
+                widget.grid(row=row, column=1, sticky="w")
+                self.fields[key].trace_add("write", lambda *_: self.show_bar_size())
+            self.fisch_widgets.append((widget, "readonly" if choices else "normal"))
+        self.bar_label = ttk.Label(panel)
+        self.bar_label.grid(row=len(rows), column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(panel, justify="left", wraplength=440, text=(
+            "Before you start: hold your rod, face open water, and turn on UI Navigation Toggle in "
+            "Roblox's settings with the same key as above. Pick the rod and enchantments you really "
+            "have. This doesn't change them in the game.\n"
+            "F7 during a reel saves a test picture.")).grid(
+                row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=6)
+        self.show_bar_size()
+
+    def fisch_settings(self):
+        return {key: value.get() for key, value in self.fields.items()}
+
+    def fisch_changed(self, key):
+        rod = self.fields["rod"].get()
+        if key == "rod" and rod in RODS:
+            self.fields["control"].set(f"{RODS[rod][0]:g}")
+            self.fields["resilience"].set(f"{RODS[rod][1]:.12g}")
+        if self.fields["enchant"].get() in SOVEREIGN:
+            self.fields["second"].set(NONE)  # sovereign enchantments use both slots
+        self.show_bar_size()
+
+    def show_bar_size(self):
+        try:
+            text = f"Expected reel bar: {FischMacro(self.fisch_settings()).width:.0%} of the reel"
+        except (ValueError, KeyError) as error:
+            text = str(error)
+        if hasattr(self, "bar_label"):
+            self.bar_label["text"] = text
+
+    def test_picture(self):
+        path = os.path.join(os.path.expanduser("~"), "RobloxMacroHub-test.png")
+        try:
+            if not roblox_in_front() or not roblox_area():
+                self.runner.status = "Click into Roblox first, then press F7"
+                return
+            save_picture(path)
+            self.runner.status = f"Saved {path}"
+        except (OSError, AttributeError) as error:
+            self.runner.status = f"Couldn't take the picture: {error}"
+
+    def switch(self, name):
+        self.save()
+        self.current = name
+        self.show()
+
+    def new_game(self):
+        name = (simpledialog.askstring("New game", "Game name:", parent=self) or "").strip()
+        if not name:
+            return
+        self.save()
+        self.games.setdefault(name, "")
+        self.current = name
+        self.show()
+
+    def delete_game(self):
+        name = self.current
+        if name == FISCH:
+            messagebox.showinfo("Fisch", "The built-in Fisch macro can't be deleted.")
+            return
+        if not messagebox.askyesno("Delete", f"Delete the steps for {name}?") or name not in self.games:
+            return
+        del self.games[name]
+        self.links = {key: value for key, value in self.links.items() if value != name}
+        self.current = next(iter(self.games))
+        self.show()
+        self.save()
+
+    def toggle(self):
+        if self.runner.running:
+            self.runner.stop()
+            return
+        try:
+            if self.current == FISCH:
+                job = FischMacro(self.fisch_settings())
+            else:
+                job = parse_steps(self.steps.get("1.0", "end"))
+            try:
+                hours = float(self.hours.get())
+                if not 0 <= hours <= 1000:
+                    raise ValueError
+            except ValueError:
+                raise ValueError("Hours must be a number, like 8.") from None
+        except ValueError as error:
+            messagebox.showerror("Can't start", str(error))
+            return
+        if not has_permission():
+            messagebox.showwarning("Permission needed", (
+                "In System Settings > Privacy & Security > Accessibility, turn on "
+                "Roblox Macro Hub. Then quit and reopen this app."))
+            return
+        if self.current == FISCH and not can_see_screen():
+            messagebox.showwarning("Permission needed", (
+                "In System Settings > Privacy & Security > Screen Recording, turn on "
+                "Roblox Macro Hub. Then quit and reopen this app."))
+            return
+        self.save()
+        self.runner.start(job, hours)
+
+    def tick(self):
+        try:
+            self.update_all()
+        finally:  # F6 must keep working whatever happens
+            if not self.closing:
+                self.after(50, self.tick)
+
+    def update_all(self):
+        request, self.request = self.request, None
+        if request == b"quit":
+            self.close()
+            return
+        if request:
+            self.open_window()
+        game = self.watcher.game
+        if game != self.seen:
+            self.seen = game
+            if game:
+                self.joined(game)
+        for name, action in (("F6", self.toggle), ("F7", self.add_click)):
+            down = hotkey_down(name)
+            fresh = down and not self.pressed[name]
+            self.pressed[name] = down
+            if fresh:
+                action()
+        running = self.runner.running
+        if self.updater.ready and not running and self.state() == "withdrawn":
+            self.restart = True  # nobody is using it, so update now
+            self.close()
+            return
+        self.version_label["text"] = f"Version {VERSION}" + (
+            f", {self.updater.message}" if self.updater.message else "")
+        self.update_button["text"] = "Restart to update" if self.updater.ready else "Check for updates"
+        self.update_button["state"] = "disabled" if running and self.updater.ready else "normal"
+        self.status["text"] = self.runner.status
+        self.start_button["text"] = "Stop (F6)" if running else "Start (F6)"
+        self.steps["state"] = "disabled" if running else "normal"
+        for widget, usual in self.fisch_widgets:
+            widget["state"] = "disabled" if running else usual
+        self.picker["state"] = "disabled" if running else "readonly"
+        self.new_button["state"] = self.delete_button["state"] = "disabled" if running else "normal"
+
+    def add_click(self):
+        if self.current == FISCH:
+            self.test_picture()
+            return
+        if self.runner.running:
+            return
+        text = self.steps.get("1.0", "end-1c")
+        gap = "\n" if text and not text.endswith("\n") else ""
+        self.steps.insert("end-1c", f"{gap}click {self.winfo_pointerx()} {self.winfo_pointery()}\n")
+        self.steps.see("end")
+
+    def close(self):
+        self.closing = True
+        self.hidden = self.state() == "withdrawn"
+        self.watcher.closing = self.updater.closing = True
+        self.updater.wake.set()
+        self.runner.stop()
+        if self.runner.thread:
+            self.runner.thread.join(1)
+        self.save()
+        self.destroy()
+
+
+def main():
+    """Run the app. True if it should start again with a new version."""
+    server = socket.socket()
+    if sys.platform != "win32":  # allow reopening straight after quitting
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    with server:
+        try:
+            server.bind(("127.0.0.1", PORT))
+            server.listen()
+        except OSError:  # already open: tell that copy what to do
+            with socket.create_connection(("127.0.0.1", PORT), 2) as other:
+                other.sendall(b"quit" if "--quit" in sys.argv else b"show")
+            return False
+        if "--quit" in sys.argv:
+            return False
+        if "/AppTranslocation/" in LAUNCHER:
+            tk.Tk().withdraw()
+            messagebox.showinfo("Move the app first", (
+                "Drag Roblox Macro Hub into your Applications folder, then open it from there."))
+            return False
+        app = App(server, hidden="--background" in sys.argv)
+        app.mainloop()
+        app.listener.join(5)
+        if app.restart:
+            sys.argv = sys.argv[:1] + (["--background"] if app.hidden else [])
+        return app.restart
+
+
+if __name__ == "__main__":
+    main()
