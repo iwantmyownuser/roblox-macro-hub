@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 24
+VERSION = 25
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1812,6 +1812,7 @@ class FunkyMacro:
             raise ValueError("Timing must be a number, like 25.") from None
         self.speed, self.next_ready = None, 0
         self.notes = 0
+        self.solo = 0  # when this macro last saw a song that it started with Play Solo
 
     @classmethod
     def button(cls, area):
@@ -1989,7 +1990,7 @@ class FunkyMacro:
         track["up"] = last[len(last) // 2]
 
     def play(self, run, area):
-        self.tracks, self.paces, self.notes = [[], [], [], []], [], 0
+        self.tracks, self.paces = [[], [], [], []], []
         self.newest = None
         self.speed = None  # every song can scroll at its own speed
         stop = threading.Event()
@@ -2036,7 +2037,18 @@ class FunkyMacro:
             click_at(x + round(w / 2 + across * h), y + round(down * h))
             time.sleep(0.1)
             mouse_move(x + round(w / 2), y + round(0.96 * h))  # don't cover any button
+        if self.solo and self.board(area):
+            # The board can flicker when a song starts, so this can happen more than once per song.
+            self.play(run, area)
+            self.solo = time.monotonic()
+            return False
         button = self.button(area)
+        if self.solo and (button or self.stats_open(area)):
+            played, self.notes = self.notes > 0, 0
+            if button != "solo":
+                self.solo = 0
+            if played:
+                return True
         if button == "choose":
             run.say("choosing the song again")
             click(0.3705, 0.4355)
@@ -2044,18 +2056,18 @@ class FunkyMacro:
         elif button == "solo":
             run.say("starting the song")
             click(0.3705, 0.8304)
-            end = time.monotonic() + 25
-            while run._active() and time.monotonic() < end:
-                if self.board(area):
-                    return self.play(run, area)
-                run._sleep(0.2)
+            self.solo = time.monotonic() + 12  # loading can take a while
+            run._sleep(1.5)
         elif button == "other":
             run.say("another player joined, so waiting. It only plays solo")
             run._sleep(1)
         elif self.stats_open(area):
             click(0.4204, 0.324)
             run._sleep(1.5)
+        elif self.solo and time.monotonic() - self.solo < 12:
+            run._sleep(0.1)  # the song is starting, or the stats are about to show
         elif time.monotonic() > self.next_ready:
+            self.solo = 0
             run.say("getting ready")
             key_event("e", True)
             try:
