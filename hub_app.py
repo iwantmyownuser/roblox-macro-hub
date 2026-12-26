@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 23
+VERSION = 24
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1250,7 +1250,7 @@ class GpoMacro:
 FRUIT = "Fruit Battlegrounds"
 FRUIT_DEFAULTS = {"moves": "1234", "switch": "yes"}
 FUNKY = "Funky Friday"
-FUNKY_DEFAULTS = {"early": "8"}
+FUNKY_DEFAULTS = {"early": "46"}
 BUILT_IN = (FISCH, GPO, FRUIT, FUNKY)  # games with their own page instead of typed steps
 
 
@@ -2001,18 +2001,21 @@ class FunkyMacro:
         try:
             while run._active():
                 seen, lanes, unit = self.picture(area)
-                if lanes != last:  # the same picture again says nothing about where the notes are now
-                    for lane, line in enumerate(lanes):
-                        self.watch(seen, line, lane, unit, h)
-                last = lanes
                 # The song is over when the targets are gone, or the dark lanes behind them.
                 spots = [int((self.TARGET + side * self.SIZE - self.TOP) * h / unit) for side in (-1, 1)]
                 under = int((self.TARGET + 1.45 * self.SIZE - self.TOP) * h / unit)
                 if sum(any(max(line[spot - 5:spot + 6], default=0) > 120 for spot in spots) for line in lanes) >= 3 \
                         and sum(max(line[under - 3:under + 3], default=255) < 105 for line in lanes) >= 2:
                     alive = time.monotonic()
-                elif time.monotonic() - alive > 3:
-                    return True
+                    if lanes != last:  # the same picture again says nothing about where the notes are now
+                        for lane, line in enumerate(lanes):
+                            self.watch(seen, line, lane, unit, h)
+                elif time.monotonic() - alive > 0.1:  # keys would make the character walk off the stage
+                    for tracks in self.tracks:
+                        tracks[:] = [track for track in tracks if track["down"]]
+                    if time.monotonic() - alive > 1.5:
+                        return True
+                last = lanes
                 run.say(f"playing, {self.notes} notes")
                 time.sleep(0.001)
         finally:
@@ -2519,7 +2522,7 @@ class App(tk.Tk):
                 self.fruit.update({key: str(value) for key, value in data.get("fruit", {}).items()
                                    if key in FRUIT_DEFAULTS})
                 self.funky.update({key: str(value) for key, value in data.get("funky", {}).items()
-                                   if key in FUNKY_DEFAULTS})
+                                   if key in FUNKY_DEFAULTS and str(value) not in ("8", "25")})
             else:
                 games = data  # file from the first version
             # Older versions added every game that was played. Remove those, unless steps were written.
@@ -2878,7 +2881,7 @@ class App(tk.Tk):
             "2.  Turn off SV charts and Modcharts on the right\n"
             "3.  Press Start. It plays that song again and again\n\n"
             "Uses the keys A S W D, and arrows coming down in the middle of the screen. If the stats show "
-            "a Mean MS that isn't close to 0, change Press early a little.")).grid(
+            "a Mean MS below 0, raise Press early by that much. Above 0, lower it.")).grid(
                 row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
 
     def fruit_settings(self):
