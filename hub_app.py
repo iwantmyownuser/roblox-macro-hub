@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 39
+VERSION = 40
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2128,14 +2128,15 @@ class FunkyMacro:
         _, _, w, h = area
         em, left, base = 0.029172 * h, w / 2 + 0.16301 * h, 0.4666 * h
         view = Picture(area, left - 0.4 * em, base - 1.1 * em, left + 5.3 * em, base + 0.5 * em)
-        best = None
         # The text can sit a few pixels off, so try it around the expected place.
-        for down in (0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12):
-            for across in (0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12, -0.16, 0.16):
-                found = cls.read_line(view, left + across * em, base + down * em, em)
-                if found and (best is None or found < best):
-                    best = found
-        return float(best[1]) if best and best[0] < 1.2 else None
+        found = sorted(filter(None, (cls.read_line(view, left + across * em, base + down * em, em)
+                                     for down in (0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12)
+                                     for across in (0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12, -0.16, 0.16))))[:3]
+        if not found:
+            return None
+        best = float(found[0][1])
+        agree = len(found) == 3 and all(abs(float(text) - best) < 1 for _, text in found)
+        return best if found[0][0] < (1.42 if agree else 1.1) else None
 
     @classmethod
     def read_line(cls, view, left, base, em):
@@ -2417,11 +2418,12 @@ class FunkyMacro:
         self.picked = True
 
     def tune(self, area):
-        """Correct the timing with what the game measured in the last song."""
+        """Correct the timing with what the game measured in the last song. True if that could be read."""
         mean = self.read_mean(area)
         if mean is not None and self.notes > 20 and 3 <= abs(mean) < 90:
             self.early = min(0.15, max(-0.05, self.early - 0.9 * mean / 1000))
             self.tuned = round(self.early * 1000)
+        return mean is not None
 
     def wait_for_player(self, run, area, button):
         """The song is picked by hand in the game, so touch nothing until it starts."""
@@ -2462,8 +2464,10 @@ class FunkyMacro:
         button = self.button(area)
         if self.solo and (button or self.stats_open(area)):
             if self.auto and not button:
-                run._sleep(0.8)  # the numbers fade in
-                self.tune(area)
+                for _ in range(4):
+                    run._sleep(0.8)  # the numbers fade in
+                    if self.tune(area) or not run._active():
+                        break
             played, self.notes = self.notes > 0, 0
             if button != "solo":
                 self.solo = 0
