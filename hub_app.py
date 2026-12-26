@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 19
+VERSION = 20
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1649,7 +1649,7 @@ class FruitMacro:
         return None
 
     def change_fruit(self, run, area, spin_menu):
-        """Look through the stored fruits. If yours is at the highest level, equip another one.
+        """Go through the stored fruits from slot 1 and equip the first one below the highest level.
         Only uses the shelf. The chest that spins is on the other side of the room."""
         run.say("checking your fruits")
         x, y, w, h = area
@@ -1678,37 +1678,29 @@ class FruitMacro:
             click(-0.016, 0.711)
             run._sleep(1.2)
             now = self.settle(run, area)
-        fruits = []
-        while now and run._active():
-            fruits.append(now)
-            if not now[3] or len(fruits) >= 20:
+        unclear = False
+        for slot in range(1, 21):  # the first slot that isn't at the highest level
+            if not now or not run._active():
+                return
+            level, equipped, _, more = now
+            if level is not None and level < self.MAX_LEVEL:
+                self.finished = False
+                if equipped:
+                    return
+                run.say(f"switching to slot {slot}, level {level}")
+                click(0.157, 0.711)
+                run._sleep(2)
+                now = self.settle(run, area)
+                if now and now[1]:
+                    self.switched, self.next_respawn = self.switched + 1, 0
+                return
+            unclear = unclear or level is None
+            if not more:
                 break
             click(0.340, 0.711)
             run._sleep(1.2)
             now = self.settle(run, area)
-        if not now or not run._active():
-            return
-        mine = next((fruit[0] for fruit in fruits if fruit[1]), None)
-        others = [fruit[0] for fruit in fruits
-                  if not fruit[1] and fruit[0] is not None and fruit[0] < self.MAX_LEVEL]
-        top = mine is not None and mine >= self.MAX_LEVEL
-        self.finished = top and not others
-        if not top or not others:
-            return
-        level = max(others)
-        run.say(f"switching to a level {level} fruit")
-        for _ in range(len(fruits)):  # back until it's there
-            if not now or not now[2] or now[0] == level and not now[1]:
-                break
-            click(-0.016, 0.711)
-            run._sleep(1.2)
-            now = self.settle(run, area)
-        if now and now[0] == level and not now[1]:
-            click(0.157, 0.711)
-            run._sleep(2)
-            now = self.settle(run, area)
-            if now and now[1]:
-                self.switched, self.next_respawn = self.switched + 1, 0
+        self.finished = not unclear
 
     def cycle(self, run):
         """One step. True if a move was used."""
@@ -2593,7 +2585,7 @@ class App(tk.Tk):
         self.fruit_entry = ttk.Entry(panel, width=10, justify="center", textvariable=self.fruit_moves)
         self.fruit_entry.grid(row=0, column=1, sticky="w", pady=3)
         self.fruit_switch = tk.StringVar(value=self.fruit["switch"])
-        ttk.Checkbutton(panel, text="Switch fruit at level 300", variable=self.fruit_switch,
+        ttk.Checkbutton(panel, text="Level all my fruits to 300", variable=self.fruit_switch,
                         onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
                             row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
@@ -2602,7 +2594,7 @@ class App(tk.Tk):
             "\u2022  Walks out of the safe zone\n"
             "\u2022  Uses every move that's ready\n"
             "\u2022  Clicks Play again when you die\n"
-            "\u2022  At level 300, respawns once and equips your highest fruit below 300\n\n"
+            "\u2022  Levels your fruits to 300 one by one, starting from slot 1\n\n"
             "Type the numbers of the moves you want. Leave out moves you haven't unlocked, or that "
             "carry you far away. Your moves can hit other players, and dying in a fight costs "
             "bounty, so a private server is safest.")).grid(row=2, column=0, columnspan=2, sticky="w", pady=(14, 0))
