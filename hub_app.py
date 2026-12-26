@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 17
+VERSION = 18
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1276,7 +1276,7 @@ class FruitMacro:
     """Press Play in the lobby, walk out of the safe zone, use every move that's ready. Repeat."""
     unit = "moves used"
     AIM = (0.583, 0.43)  # where moves are aimed. In the lobby there's no button here.
-    MAX_LEVEL = 250
+    MAX_LEVEL = 300
     # The game's digits, 6 wide and 8 high, 9 = fully white. For reading levels.
     DIGITS = {
         "0": "048730599993996896992497992497894696499993047730",
