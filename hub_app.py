@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 27
+VERSION = 28
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1849,7 +1849,7 @@ class FunkyMacro:
         self.song = "" if settings["song"] == ANY_SONG else settings["song"]
         self.level = FUNKY_LEVELS.index(settings["level"]) if settings["level"] in FUNKY_LEVELS else 0
         self.auto, self.tuned = settings["auto"] == "yes", None  # a corrected timing, for the window to show
-        self.picked, self.tries = not self.song, 0
+        self.picked, self.tries, self.searches = not self.song, 0, 0
         self.speed, self.next_ready = None, 0
         self.notes = 0
         self.solo = 0  # when this macro last saw a song that it started with Play Solo
@@ -2113,17 +2113,20 @@ class FunkyMacro:
                 time.sleep(0.006)
                 key_event(key, False)
                 time.sleep(0.012)
+        run._sleep(1.5)  # the game lags while it filters songs, and drops letters typed too fast
+        pause = 0.12 + 0.08 * self.searches
+        self.searches += 1
         for char in self.search_words(self.song):
             if not run._active():
                 return
             key = "space" if char == " " else char
             key_event(key, True)
-            time.sleep(0.03)
+            time.sleep(0.07)
             key_event(key, False)
-            time.sleep(0.04)
-        run._sleep(1.5)
+            time.sleep(pause)
+        run._sleep(2.5)
         click(-0.0418, 0.345)
-        run._sleep(1.2)
+        run._sleep(1.5)
         self.picked = True
 
     def tune(self, area):
