@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 9
+VERSION = 10
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -111,7 +111,7 @@ if sys.platform == "win32":
         pass
 
     KEYS = {c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
-    KEYS.update(space=0x20, enter=0x0D, tab=0x09, esc=0x1B, shift=0xA0, ctrl=0xA2,
+    KEYS.update(space=0x20, backspace=0x08, enter=0x0D, tab=0x09, esc=0x1B, shift=0xA0, ctrl=0xA2,
                 left=0x25, up=0x26, right=0x27, down=0x28)
     HOTKEYS = {"F6": 0x75, "F7": 0x76}
 
@@ -262,7 +262,7 @@ elif sys.platform == "darwin":
 
     KEYS = dict(a=0, s=1, d=2, f=3, h=4, g=5, z=6, x=7, c=8, v=9, b=11, q=12, w=13, e=14,
                 r=15, y=16, t=17, o=31, u=32, i=34, p=35, l=37, j=38, k=40, n=45, m=46,
-                enter=36, tab=48, space=49, esc=53, shift=56, ctrl=59,
+                enter=36, backspace=51, tab=48, space=49, esc=53, shift=56, ctrl=59,
                 left=123, right=124, down=125, up=126)
     KEYS.update({"1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
                  "9": 25, "7": 26, "8": 28, "0": 29})
@@ -955,13 +955,265 @@ GPO_RODS = {  # from public GPO guides (December 2026)
     "ODM Rod": "Epic +15% handling",
     "Devil Fruit Rod": "Epic +25% handling"}
 GPO_BAITS = {"Common Fishing Bait": "", "Rare Fishing Bait": "", "Legendary Fishing Bait": ""}
-GPO_DEFAULTS = {"rod": "Common Fishing Rod", "bait": "Common Fishing Bait"}
+GPO_DEFAULTS = {"rod": "Common Fishing Rod", "bait": "Common Fishing Bait", "slot": "3",
+                "buy": "yes", "amount": "50"}
 BUILT_IN = (FISCH, GPO)  # games with their own page instead of typed steps
+
+
+class GpoMacro:
+    """Cast, keep the fish in the gap of the blue meter, repeat. Buys bait when it runs out."""
+    unit = "fish caught"
+    BITE_LIMIT = 40
+    # Places on the game picture, as fractions of its width and height.
+    WATER, BAIT = (0.408, 0.3125), (0.5, 0.7397)
+    YES, AMOUNT, CONTINUE = (0.403, 0.9068), (0.5, 0.9068), (0.5, 0.911)
+
+    def __init__(self, settings):
+        self.slot = settings["slot"].strip()
+        if self.slot not in tuple("1234567890"):
+            raise ValueError("Rod slot must be a number from 0 to 9.")
+        self.buy = settings["buy"] == "yes" and settings["bait"] == "Common Fishing Bait"
+        try:
+            self.amount = int(settings["amount"])
+        except ValueError:
+            self.amount = 0
+        if not 1 <= self.amount <= 300:
+            raise ValueError("Bait to buy must be a number from 1 to 300.")
+        self.failed_buys = self.misses = self.lost = 0
+        self.ends = None    # where the meter's top and bottom were last seen
+        self.length = None  # height of the meter compared with the game picture
+
+    # ---- looking
+    @staticmethod
+    def share(area, left, top, right, bottom):
+        """How much of a box is gold or orange, which the bait menu uses."""
+        x, y, w, h = area
+        data, width, height, row = grab(x + round(w * left), y + round(h * top),
+                                        max(2, round(w * (right - left))), max(2, round(h * (bottom - top))))
+        gold = 0
+        for line in range(height):
+            start = line * row
+            pixels = data[start:start + width * 4]
+            gold += sum(red > 90 and red - blue > 50 for blue, red in zip(pixels[0::4], pixels[2::4]))
+        return gold / (width * height)
+
+    def rod_out(self, area):
+        return self.share(area, 0.450, 0.760, 0.551, 0.792) > 0.05
+
+    def has_bait(self, area):
+        return self.share(area, 0.541, 0.730, 0.565, 0.750) > 0.08
+
+    def bait_picked(self, area):
+        return self.share(area, 0.437, 0.718, 0.563, 0.729) > 0.06
+
+    @staticmethod
+    def is_blue(blue, green, red):
+        return blue > 200 and 130 < green < 195 and 60 < red < 150
+
+    def look(self, area, near=None):
+        """Read the meter: (gap middle, fish, progress, column). 0 is the top. None if not showing."""
+        x, y, w, h = area
+        left, right = (near - 0.035, near + 0.06) if near else (0.35, 0.85)
+        top = 0.25
+        data, width, height, row = grab(x + round(w * left), y + round(h * top),
+                                        round(w * (right - left)), round(h * 0.6))
+        scale = height / round(h * 0.6)
+        blue = self.is_blue
+        # The column with the most of the meter's blue in it.
+        across, down = max(1, round((2 if near else 4) * scale)), max(1, round(8 * scale))
+        counts = []
+        for column in range(0, width, across):
+            at = column * 4
+            counts.append(sum(blue(*data[line * row + at:line * row + at + 3]) for line in range(0, height, down)))
+        most = max(counts)
+        if most * down < height * 0.2:
+            return None
+        good = [index for index, count in enumerate(counts) if count >= most * 0.9]
+        column = good[len(good) // 2] * across
+        # Read down that column: blue, dark gap, white fish line.
+        runs, at = [], column * 4
+        skip = max(1, round(scale))
+        for line in range(0, height, skip):
+            b, g, r = data[line * row + at:line * row + at + 3]
+            kind = ("blue" if blue(b, g, r) else "white" if min(b, g, r) > 185 else
+                    "dark" if 17 <= min(b, g, r) and max(b, g, r) <= 40 and max(b, g, r) - min(b, g, r) <= 5
+                    else "other")
+            if runs and runs[-1][0] == kind:
+                runs[-1][2] = line + skip
+            else:
+                runs.append([kind, line, line + skip])
+        blues = [run for run in runs if run[0] == "blue" and run[2] - run[1] >= 3 * scale]
+        if not blues:
+            return None
+        first, last = blues[0][1], blues[-1][2]
+
+        def darkness(start, end):
+            return sum(max(0, min(run[2], end) - max(run[1], start)) for run in runs if run[0] == "dark")
+        # The biggest dark stretch between two blue parts, looking past the fish line.
+        gap = max(((one[2], two[1]) for one, two in zip(blues, blues[1:])),
+                  key=lambda pair: pair[1] - pair[0], default=None)
+        known = (self.length or 0.363) * h * scale
+        if gap and gap[1] - gap[0] > 0.06 * known and darkness(*gap) > 0.6 * (gap[1] - gap[0]):
+            start, end = first, last
+            self.length = (last - first) / scale / h
+            self.ends = (first / scale / h, last / scale / h)
+        else:  # the gap is at one end, so only one end of the meter is blue
+            above, under = darkness(last - known, first), darkness(last, first + known)
+            if self.ends:  # the end that hasn't moved is the real one
+                above, under = -abs(last / scale / h - self.ends[1]), -abs(first / scale / h - self.ends[0])
+            if above > under:
+                start, end = last - known, last
+                gap = (start, first)
+            else:
+                start, end = first, first + known
+                gap = (last, end)
+        size = max(1, end - start)
+        lines = [run for run in runs if run[0] == "white" and 1.5 * scale <= run[2] - run[1] <= 9 * scale
+                 and start - 4 * scale <= run[1] <= end + 4 * scale]
+        fish = (lines[0][1] + lines[0][2]) / 2 if lines else None
+        # The green progress bar stands to the right of the meter.
+        progress, beside = None, column + round(0.0355 * w * scale)
+        if beside < width:
+            green = sum(g > 200 and g - b > 60 and g - r > 25
+                        for b, g, r in (data[line * row + beside * 4:line * row + beside * 4 + 3]
+                                        for line in range(0, height, skip))) * skip
+            progress = green / (0.763 * size)
+        return ((gap[0] + gap[1]) / 2 - start) / size, (
+            None if fish is None else (fish - start) / size), progress, left + column / width * (right - left)
+
+    # ---- doing
+    @staticmethod
+    def click(area, place):
+        x, y, w, h = area
+        click_at(x + round(w * place[0]), y + round(h * place[1]))
+
+    @staticmethod
+    def tap(key):
+        key_event(key, True)
+        time.sleep(0.06)
+        key_event(key, False)
+
+    def buy_bait(self, run, area):
+        """Stand next to the bait: E, Yes, type the amount, Buy."""
+        run.say("buying bait")
+        self.tap("e")
+        run._sleep(2)
+        if not run._active():
+            return
+        self.click(area, self.YES)
+        run._sleep(1.2)
+        self.click(area, self.AMOUNT)
+        run._sleep(0.4)
+        for key in ["backspace"] * 4 + list(str(self.amount)):
+            self.tap(key)
+            time.sleep(0.15)
+        run._sleep(0.4)
+        if not run._active():
+            return
+        self.click(area, self.YES)  # Buy is in the same place as Yes
+        run._sleep(1.5)
+        self.click(area, self.CONTINUE)  # closes the empty message left behind
+        run._sleep(1.5)
+
+    def ready(self, run, area):
+        """Rod out and bait picked. False if something still has to be done."""
+        if not self.rod_out(area):
+            run.say("taking out the rod")
+            self.tap(self.slot)
+            run._sleep(1.5)
+            if not run._active():
+                return False
+            if not self.rod_out(area):
+                # A leftover message can hide the bait menu.
+                self.click(area, self.CONTINUE)
+                run._sleep(1.5)
+                self.misses += 1
+                if self.misses > 5:
+                    raise RuntimeError(f"couldn't find your rod in slot {self.slot}")
+                return False
+        if self.bait_picked(area):
+            self.failed_buys = 0
+            return True
+        if self.has_bait(area):
+            self.click(area, self.BAIT)
+            run._sleep(0.7)
+            return self.bait_picked(area)
+        if not self.buy:
+            raise RuntimeError("out of bait")
+        if self.failed_buys >= 2:
+            raise RuntimeError("out of bait, and buying more didn't work")
+        self.failed_buys += 1
+        self.buy_bait(run, area)
+        return False
+
+    def cycle(self, run):
+        """One fish. True if it was caught."""
+        area = roblox_area()
+        if not area:
+            run._sleep(0.5)
+            return False
+        seen = self.look(area)
+        if seen:
+            return self.play(run, area, seen)
+        if not self.ready(run, area) or not run._active():
+            return False
+        run.say("waiting for a bite")
+        self.click(area, self.WATER)
+        end = time.monotonic() + self.BITE_LIMIT
+        while run._active() and time.monotonic() < end:
+            seen = self.look(area)
+            if seen:
+                self.misses = 0
+                return self.play(run, area, seen)
+            run._sleep(0.08)
+        return False
+
+    def play(self, run, area, seen):
+        run.say(f"fish on, {self.lost} got away so far")
+        gap, fish, progress, column = seen
+        fish = gap if fish is None else fish
+        gap_speed = fish_speed = 0.0
+        holding = False
+        before = last_seen = started = time.monotonic()
+        try:
+            while run._active() and time.monotonic() - started < 120:
+                seen = self.look(area, column)
+                now = time.monotonic()
+                if not seen:
+                    if now - last_seen > 0.7:
+                        break
+                    time.sleep(0.01)
+                    continue
+                step, before, last_seen = max(now - before, 0.001), now, now
+                new_gap, new_fish, new_progress, column = seen
+                gap_speed += 0.5 * ((new_gap - gap) / step - gap_speed)
+                gap = new_gap
+                if new_fish is not None:
+                    fish_speed += 0.3 * ((new_fish - fish) / step - fish_speed)
+                    fish = new_fish
+                if new_progress is not None:
+                    progress = new_progress
+                # Holding lifts the gap. Brake early, since it keeps gliding.
+                want = gap - fish + gap_speed * 0.22 - fish_speed * 0.08 > 0
+                if want != holding:
+                    mouse_button(want)
+                    holding = want
+                time.sleep(0.004)
+        finally:
+            if holding:
+                mouse_button(False)
+        self.ends = None
+        caught = (progress or 0) > 0.7
+        self.lost += not caught
+        run.say("got it" if caught else "it got away")
+        run._sleep(3)
+        return caught
 
 
 class FischMacro:
     """Cast, shake, reel, repeat. Only looks at the screen and presses keys and the mouse."""
     # Where the reel bar sits, as fractions of the game picture.
+    unit = "reels done"
     LEFT, RIGHT, MIDDLE = 0.3016, 0.6985, 0.851
     FISH = (0x43, 0x4B, 0x5B)  # the thin fish marker
     BITE_LIMIT = 25            # seconds before casting again
@@ -1244,14 +1496,14 @@ class Runner:
             self.stop_event.wait(min(left, 0.1))
 
     def say(self, doing):
-        self.status = f"Running: {doing} ({self.loops} {self.unit} done)"
+        self.status = f"Running: {doing} ({self.loops} {self.unit})"
 
     def _run(self, job):
         self.loops, reason = 0, "Stopped"
-        self.unit = "reels" if isinstance(job, FischMacro) else "loops"
+        self.unit = getattr(job, "unit", "loops done")
         try:
             while not self.stop_event.is_set():
-                if self.unit == "reels":
+                if hasattr(job, "cycle"):
                     if self._wait_until_active():
                         self.loops += bool(job.cycle(self))
                         self.last_input = time.monotonic()
@@ -1269,12 +1521,12 @@ class Runner:
         except Exception as error:
             reason = f"Stopped by an error: {error}"
         finally:
-            self.status = f"{reason} ({self.loops} {self.unit} done)"
+            self.status = f"{reason} ({self.loops} {self.unit})"
 
     def _wait_until_active(self):
         while not self._active() and not self.stop_event.is_set():
             why = "not in a game" if self.watcher.left else "click into Roblox"
-            self.status = f"Paused: {why} ({self.loops} {self.unit} done)"
+            self.status = f"Paused: {why} ({self.loops} {self.unit})"
             self.stop_event.wait(0.2)
         return not self.stop_event.is_set()
 
@@ -1423,7 +1675,7 @@ class App(tk.Tk):
         try:
             with open(SAVE_FILE, "w", encoding="utf-8") as file:
                 json.dump({"games": self.games, "links": self.links,
-                           "fisch": self.fisch_settings(), "gpo": self.gpo,
+                           "fisch": self.fisch_settings(), "gpo": self.gpo_settings(),
                            "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
@@ -1484,6 +1736,9 @@ class App(tk.Tk):
         elif re.search(r"grand piece online|\bgpo\b", name, re.IGNORECASE):
             self.links[game_id] = GPO
         known = self.links.get(game_id)
+        if known in BUILT_IN and name not in BUILT_IN and name != self.current \
+                and self.games.get(name, "").strip() == BLANK.strip():
+            del self.games[name]
         if self.runner.running:
             if known == self.current:
                 return  # rejoined or teleported inside the same game: carry on
@@ -1536,6 +1791,9 @@ class App(tk.Tk):
                   fieldbackground=[("disabled", FIELD)])
         style.configure("TCheckbutton", indicatorbackground=FIELD, indicatorforeground=ACCENT,
                         upperbordercolor=HOVER, lowerbordercolor=HOVER)
+        style.configure("Card.TCheckbutton", background=CARD)
+        style.map("Card.TCheckbutton", background=[("active", CARD)],
+                  indicatorbackground=[("active", LINE)])
         style.map("TCheckbutton", background=[("active", BACK)],
                   indicatorbackground=[("active", LINE)])
         style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, borderwidth=0,
@@ -1620,8 +1878,7 @@ class App(tk.Tk):
         self.game_list.delete(*self.game_list.get_children())
         for index, name in enumerate(self.games):
             detail = ("Playing now" if name == playing else
-                      "Auto-fishing" if name == FISCH else
-                      "Fishing, almost ready" if name == GPO else "Your own steps")
+                      "Auto-fishing" if name in BUILT_IN else "Your own steps")
             self.game_list.insert("", "end", iid=str(index), text=name, values=(detail,),
                                   tags=("playing",) if name == playing else ())
         self.at_home = True
@@ -1736,11 +1993,24 @@ class App(tk.Tk):
                                 text=f"{self.gpo[key]}  \u25be")
             button.grid(row=row, column=1, sticky="ew", pady=3)
             self.gpo_buttons[key] = button
+        self.gpo_vars = {key: tk.StringVar(value=self.gpo[key]) for key in ("slot", "buy", "amount")}
+        ttk.Label(panel, text="Rod slot", style="Card.TLabel").grid(row=2, column=0, sticky="w")
+        slot = ttk.Entry(panel, width=5, justify="center", textvariable=self.gpo_vars["slot"])
+        slot.grid(row=2, column=1, sticky="w", pady=3)
+        ttk.Checkbutton(panel, text="Buy Common bait when I run out", variable=self.gpo_vars["buy"],
+                        onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
+                            row=3, column=0, columnspan=2, sticky="w", pady=(12, 3))
+        ttk.Label(panel, text="How many", style="Card.TLabel").grid(row=4, column=0, sticky="w")
+        amount = ttk.Entry(panel, width=5, justify="center", textvariable=self.gpo_vars["amount"])
+        amount.grid(row=4, column=1, sticky="w", pady=3)
+        self.gpo_entries = [slot, amount]
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
-            "Pick the rod and bait you really have. This doesn't change them in the game.\n\n"
-            "Start doesn't work here yet. The macro first has to learn what GPO's fishing meter looks "
-            "like. Press F7 (fn + F7 on most Macs) while you're catching a fish to save a picture of it."
-        )).grid(row=2, column=0, columnspan=2, sticky="w", pady=(14, 0))
+            "Stand so the \"E  Common Fish Bait\" prompt shows and water fills the upper middle of the "
+            "screen. Don't move the camera while it runs. Pick the bait you want to use in the game.")).grid(
+                row=5, column=0, columnspan=2, sticky="w", pady=(14, 0))
+
+    def gpo_settings(self):
+        return {**self.gpo, **{key: value.get() for key, value in self.gpo_vars.items()}}
 
     def pick_gpo(self, key):
         def done(name):
@@ -1869,8 +2139,8 @@ class App(tk.Tk):
             return
         try:
             if self.current == GPO:
-                raise ValueError("GPO fishing isn't ready yet. It needs a picture of the fishing meter first.")
-            if self.current == FISCH:
+                job = GpoMacro(self.gpo_settings())
+            elif self.current == FISCH:
                 job = FischMacro(self.fisch_settings())
             else:
                 job = parse_steps(self.steps.get("1.0", "end"))
@@ -1888,7 +2158,7 @@ class App(tk.Tk):
                 "In System Settings > Privacy & Security > Accessibility, turn on "
                 "Roblox Macro Hub. Then quit and reopen this app."))
             return
-        if self.current == FISCH and not can_see_screen():
+        if self.current in BUILT_IN and not can_see_screen():
             messagebox.showwarning("Permission needed", (
                 "In System Settings > Privacy & Security > Screen Recording, turn on "
                 "Roblox Macro Hub. Then quit and reopen this app."))
@@ -1942,7 +2212,7 @@ class App(tk.Tk):
         self.steps["state"] = usual
         second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
         for widget in (self.picker, self.delete_button, *self.pick_buttons.values(),
-                       *self.gpo_buttons.values(), *self.fisch_entries):
+                       *self.gpo_buttons.values(), *self.gpo_entries, *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
     def add_click(self):
