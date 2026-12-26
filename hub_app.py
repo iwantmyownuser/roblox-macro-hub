@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 40
+VERSION = 41
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -3342,8 +3342,8 @@ class App(tk.Tk):
                         onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
                             row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
-            "\"The one I pick in the game\": start a solo song on a stage and it plays it, then waits for "
-            "the next one.\n\n"
+            "\"The one I pick in the game\": start a solo song on a stage, on any difficulty, "
+            "and it plays it, then waits for the next one.\n\n"
             "Any other song: it picks and repeats that song by itself.\n\n"
             "Solo mode and 4 key songs only, with SV charts and Modcharts off.\n\n"
             "Uses the keys A S W D, and arrows coming down in the middle of the screen.")).grid(
@@ -3635,6 +3635,11 @@ class App(tk.Tk):
                        *self.gpo_buttons.values(), *self.funky_buttons.values(), *self.gpo_entries, self.fruit_entry, self.funky_entry,
                        *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
+        level = self.funky_buttons["level"]
+        if self.funky["song"] == ANY_SONG:  # it plays the arrows it sees, so any difficulty works
+            level["text"], level["state"] = "The one I pick in the game", "disabled"
+        else:
+            level["text"] = f"{self.funky['level']}  \u25be"
 
     def add_click(self):
         if self.at_home:
