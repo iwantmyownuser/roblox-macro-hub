@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 31
+VERSION = 33
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1887,14 +1887,29 @@ class FunkyMacro:
         """The Mean MS in the stats after a song. Below 0 is too late. None if it isn't clear."""
         _, _, w, h = area
         em, left, base = 0.029172 * h, w / 2 + 0.16301 * h, 0.4666 * h
-        view = Picture(area, left - 0.1 * em, base - 0.9 * em, left + 5 * em, base + 0.2 * em)
+        view = Picture(area, left - 0.4 * em, base - 1.1 * em, left + 5.3 * em, base + 0.5 * em)
+        best = None
+        # The text can sit a few pixels off, so try it around the expected place.
+        for down in (0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12):
+            for across in (0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12, -0.16, 0.16):
+                found = cls.read_line(view, left + across * em, base + down * em, em)
+                if found and (best is None or found < best):
+                    best = found
+        return float(best[1]) if best and best[0] < 1.2 else None
+
+    @classmethod
+    def read_line(cls, view, left, base, em):
+        """(how badly it fits, the number) for handwritten text that starts there, or None."""
         image = [[min(1.0, max(0.0, (min(view.at(left + (x + 0.5) / 20 * em, base + (y - 15.5) / 20 * em)) - 100) / 110))
                   for x in range(-1, 100)] for y in range(18)]
+        costs = {}
 
         def cost(char, start):  # how badly this character fits there
-            wide, rows = cls.MARKER[char]
-            dots = round(wide * 0.02)
-            return sum(abs((rows[y] >> (15 - x) & 1) - image[y][start + x + 1]) for y in range(18) for x in range(dots))
+            if (char, start) not in costs:
+                wide, rows = cls.MARKER[char]
+                costs[char, start] = sum(abs((rows[y] >> (15 - x) & 1) - image[y][start + x + 1])
+                                         for y in range(18) for x in range(round(wide * 0.02)))
+            return costs[char, start]
         states, done = [(0.0, 0, "")], []
         for _ in range(8):
             following = []
@@ -1910,7 +1925,7 @@ class FunkyMacro:
             return None
         done.sort(key=lambda state: state[0] / state[1])
         bad, place, text = done[0]
-        return float(text) if bad / (place * 0.02) < 1.8 else None
+        return bad / (place * 0.02), text.strip()
 
     @staticmethod
     def stats_open(area):
