@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 34
+VERSION = 35
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2452,7 +2452,7 @@ class FunkyMacro:
         elif button == "choose":
             run.say("choosing the difficulty")
             place = max(0, self.level - self.tries)  # the song may have fewer of them
-            click(0.3705, 0.4355 + 0.0596 * place)
+            click(0.3705, 0.4518 + 0.0596 * place)  # fits with and without a line of tags above
             run._sleep(1.5)
             self.tries += 1
             if self.song and self.tries > self.level + 2:
