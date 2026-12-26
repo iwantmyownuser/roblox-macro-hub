@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 37
+VERSION = 38
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2422,6 +2422,25 @@ class FunkyMacro:
             self.early = min(0.15, max(-0.05, self.early - 0.9 * mean / 1000))
             self.tuned = round(self.early * 1000)
 
+    def wait_for_player(self, run, area, button):
+        """The song is picked by hand in the game, so touch nothing until it starts."""
+        if button == "solo":
+            self.solo = time.monotonic() + 30  # it may start any time now
+            run.say("ready, press Play Solo")
+        elif button == "choose":
+            self.solo = 0
+            run.say("pick a song and a difficulty")
+        elif button == "other":
+            self.solo = 0
+            run.say("another player joined. It only plays solo")
+        elif self.solo and time.monotonic() - self.solo < 12:
+            run.say("waiting for the song")
+        else:
+            self.solo = 0
+            run.say("waiting for you to close the stats" if self.stats_open(area) else
+                    "waiting: get on a stage, hold E and pick a song")
+        run._sleep(0.05)
+
     def cycle(self, run):
         """One step. True if a song was played."""
         area = roblox_area()
@@ -2449,7 +2468,9 @@ class FunkyMacro:
                 self.solo = 0
             if played:
                 return True
-        if button in ("choose", "solo") and not self.picked:
+        if not self.song:
+            self.wait_for_player(run, area, button)
+        elif button in ("choose", "solo") and not self.picked:
             self.pick_song(run, click, area)
         elif button == "choose":
             run.say("choosing the difficulty")
@@ -2477,7 +2498,7 @@ class FunkyMacro:
             run._sleep(0.1)  # the song is starting, or the stats are about to show
         elif time.monotonic() > self.next_ready:
             self.solo = 0
-            run.say("getting ready")
+            run.say("waiting until you're on a stage")
             key_event("e", True)
             try:
                 run._sleep(1)
@@ -3316,8 +3337,10 @@ class App(tk.Tk):
                         onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
                             row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
-            "Plays songs by itself, in solo mode only. It waits if another player joins you.\n\n"
-            "Stand on a stage and press Start before a song begins. It plays the same song again and again. "
+            "Plays songs by itself, in solo mode only.\n\n"
+            "\"The one I pick in the game\": it waits until you start a song on a stage, plays it, then waits "
+            "for the next one.\n\n"
+            "Any other song: it picks and repeats that song by itself once you're on a stage.\n\n"
             "4 key songs only, with SV charts and Modcharts turned off.\n\n"
             "Uses the keys A S W D, and arrows coming down in the middle of the screen.")).grid(
                 row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
