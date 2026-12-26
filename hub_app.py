@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 26
+VERSION = 27
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2103,14 +2103,16 @@ class FunkyMacro:
     def pick_song(self, run, click):
         """Search for the song in the game and click the first one found."""
         run.say(f"finding {self.song}")
-        click(0.0801, 0.2834)
+        click(0.158, 0.2834)
         run._sleep(0.4)
-        for _ in range(40):  # empty the search box
-            if not run._active():
-                return
-            key_event("backspace", True)
-            key_event("backspace", False)
-            time.sleep(0.012)
+        for key in ("right", "backspace"):  # empty the search box, starting from its end
+            for _ in range(45):
+                if not run._active():
+                    return
+                key_event(key, True)
+                time.sleep(0.006)
+                key_event(key, False)
+                time.sleep(0.012)
         for char in self.search_words(self.song):
             if not run._active():
                 return
