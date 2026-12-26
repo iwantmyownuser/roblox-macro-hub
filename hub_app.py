@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 14
+VERSION = 15
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1997,11 +1997,15 @@ class App(tk.Tk):
 
     def reopen(self):
         """The person opened the app themselves: start from the list of games."""
+        if self.closing:  # macOS can still call a window that has been closed
+            return
         if self.state() == "withdrawn" and not self.runner.running:
             self.open_home()
         self.open_window()
 
     def open_window(self):
+        if self.closing:
+            return
         self.deiconify()
         self.lift()
         self.attributes("-topmost", True)
@@ -2282,7 +2286,8 @@ class App(tk.Tk):
             "\u2022  Uses every move that's ready\n"
             "\u2022  Clicks Play again when you die\n\n"
             "Type the numbers of the moves you want. Leave out moves you haven't unlocked, or that "
-            "carry you far away.")).grid(row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
+            "carry you far away. Your moves can hit other players, and dying in a fight costs "
+            "bounty, so a private server is safest.")).grid(row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
 
     def build_gpo(self, parent):
         self.gpo_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
