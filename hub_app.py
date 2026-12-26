@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 10
+VERSION = 11
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -994,17 +994,18 @@ class GpoMacro:
         for line in range(height):
             start = line * row
             pixels = data[start:start + width * 4]
-            gold += sum(red > 90 and red - blue > 50 for blue, red in zip(pixels[0::4], pixels[2::4]))
+            gold += sum(red > 130 and red - blue > 75 and green > blue + 35  # not the brown deck
+                        for blue, green, red in zip(pixels[0::4], pixels[1::4], pixels[2::4]))
         return gold / (width * height)
 
     def rod_out(self, area):
-        return self.share(area, 0.450, 0.760, 0.551, 0.792) > 0.05
+        return self.share(area, 0.450, 0.760, 0.551, 0.792) > 0.025 or self.bait_picked(area)
 
     def has_bait(self, area):
-        return self.share(area, 0.541, 0.730, 0.565, 0.750) > 0.08
+        return self.share(area, 0.541, 0.730, 0.565, 0.750) > 0.1
 
     def bait_picked(self, area):
-        return self.share(area, 0.437, 0.718, 0.563, 0.729) > 0.06
+        return self.share(area, 0.437, 0.718, 0.563, 0.729) > 0.02
 
     @staticmethod
     def is_blue(blue, green, red):
@@ -1019,25 +1020,57 @@ class GpoMacro:
                                         round(w * (right - left)), round(h * 0.6))
         scale = height / round(h * 0.6)
         blue = self.is_blue
-        # The column with the most of the meter's blue in it.
-        across, down = max(1, round((2 if near else 4) * scale)), max(1, round(8 * scale))
-        counts = []
-        for column in range(0, width, across):
+
+        def ink(line, at):  # the meter's own black, which light and night don't change
+            b, g, r = data[line * row + at:line * row + at + 3]
+            low, high = min(b, g, r), max(b, g, r)
+            return low >= 12 and high <= 42 and high - low <= 8
+
+        def shade(line, at):  # the thin outline, which can be tinted by what's next to it
+            return max(data[line * row + at:line * row + at + 3]) <= 64
+        # The meter is the column with black outlines on both sides and blue inside. The sea can
+        # be the same blue in daylight, but it has no outlines.
+        across, down = max(1, round((1.5 if near else 3) * scale)), max(1, round(8 * scale))
+        side = round(9.3 * scale)
+        wobble = round(1.6 * scale)
+        lines = range(0, height, down)
+        columns = []
+        for column in range(side + wobble, width - side - wobble, across):
             at = column * 4
-            counts.append(sum(blue(*data[line * row + at:line * row + at + 3]) for line in range(0, height, down)))
-        most = max(counts)
-        if most * down < height * 0.2:
+            rows = [line for line in lines if (
+                shade(line, at - (side - wobble) * 4) or shade(line, at - (side + wobble) * 4)) and (
+                shade(line, at + (side - wobble) * 4) or shade(line, at + (side + wobble) * 4))]
+            if len(rows) * down < height * 0.33:
+                continue
+            blues = sum(blue(*data[line * row + at:line * row + at + 3]) for line in rows)
+            if blues * down > height * 0.15:
+                columns.append((len(rows) + blues, column, rows))
+        if not columns:
             return None
-        good = [index for index, count in enumerate(counts) if count >= most * 0.9]
-        column = good[len(good) // 2] * across
+        most = max(columns)[0]
+        good = [entry for entry in columns if entry[0] >= most * 0.93]
+        _, column, outlined = good[len(good) // 2]
+        # Keep to the outlined part, so the sea above it isn't read as part of the meter.
+        near_rows = [line for line in outlined
+                     if abs(line - outlined[len(outlined) // 2]) < 0.24 * h * scale]
+        # The game's "HOLD CLICK" text can cover an end, so go on until the black cap.
+        lowest, highest = near_rows[0], near_rows[-1]
+        for _ in range(round(40 * scale)):
+            if lowest <= 0 or ink(lowest, column * 4):
+                break
+            lowest -= 1
+        for _ in range(round(40 * scale)):
+            if highest >= height - 1 or ink(highest, column * 4):
+                break
+            highest += 1
+        lowest, highest = max(0, lowest - down), min(height, highest + down)
         # Read down that column: blue, dark gap, white fish line.
         runs, at = [], column * 4
         skip = max(1, round(scale))
-        for line in range(0, height, skip):
+        for line in range(lowest, highest, skip):
             b, g, r = data[line * row + at:line * row + at + 3]
             kind = ("blue" if blue(b, g, r) else "white" if min(b, g, r) > 185 else
-                    "dark" if 17 <= min(b, g, r) and max(b, g, r) <= 40 and max(b, g, r) - min(b, g, r) <= 5
-                    else "other")
+                    "dark" if ink(line, at) else "other")
             if runs and runs[-1][0] == kind:
                 runs[-1][2] = line + skip
             else:
@@ -1166,6 +1199,8 @@ class GpoMacro:
                 self.misses = 0
                 return self.play(run, area, seen)
             run._sleep(0.08)
+        self.click(area, self.CONTINUE)  # a leftover message may be blocking the cast
+        run._sleep(1)
         return False
 
     def play(self, run, area, seen):
