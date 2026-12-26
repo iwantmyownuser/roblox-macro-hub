@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 25
+VERSION = 26
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1250,7 +1250,17 @@ class GpoMacro:
 FRUIT = "Fruit Battlegrounds"
 FRUIT_DEFAULTS = {"moves": "1234", "switch": "yes"}
 FUNKY = "Funky Friday"
-FUNKY_DEFAULTS = {"early": "46"}
+ANY_SONG = "The one I pick in the game"
+FUNKY_DEFAULTS = {"early": "46", "song": ANY_SONG, "level": "1st from the top", "auto": "yes", "recent": ""}
+FUNKY_LEVELS = [f"{place} from the top" for place in ("1st", "2nd", "3rd", "4th", "5th", "6th")]
+# A few to start with. The game has far more, and any name can be typed.
+FUNKY_SONGS = {
+    "15Lucas": "15Lukas", "Armageddon": "15Lukas", "Bodriotastico": "15Lukas", "Diesisiete": "15Lukas",
+    "Abuela": "Bikini Horrors", "Aloha-Aloha": "Bikini Horrors", "Ayuda Por Favor": "Bikini Horrors",
+    "Barnacles": "Bikini Horrors", "Bibibi Jibabi Ku": "Bikini Horrors", "BubbleTwister": "Bikini Horrors",
+    "Carmaland": "Bikini Horrors",
+    "Your Contract Has Expired": "Robotic Wisp Remixes", "Crossed": "Friday Night Fever", "Detected": "Hex",
+    "Gospel": "Mid-Fight Masses", "Nyaw": "VS Kapi", "Playtime": "VS Huggy", "Dream Battle": "Touhou"}
 BUILT_IN = (FISCH, GPO, FRUIT, FUNKY)  # games with their own page instead of typed steps
 
 
@@ -1805,11 +1815,41 @@ class FunkyMacro:
             "000741610664710016514430514000000500654443500173466464465000"
             "000000000000000000000000000000000000000000000000000000000000")
 
+    # The handwritten characters of the stats: width in 1/1000, then 18 rows of 17 dots as numbers.
+    MARKER = {
+        "-": (609, [0, 0, 0, 0, 0, 0, 0, 0, 0, 8064, 32736, 32704, 0, 0, 0, 0, 0, 0]),
+        "0": (687, [0, 192, 960, 2016, 4064, 8160, 8160, 15472, 30832, 30776, 28728, 61560, 61944, 65520,
+                 32736, 16256, 0, 0]),
+        "1": (322, [0, 8192, 12288, 14336, 14336, 14336, 14336, 14336, 14336, 14336, 30720, 30720, 28672,
+                 28672, 28672, 24576, 0, 0]),
+        "2": (650, [0, 1536, 16320, 32736, 16368, 4336, 496, 2016, 4032, 7936, 15872, 15384, 32764, 32764,
+                 32760, 16128, 0, 0]),
+        "3": (562, [0, 0, 16320, 65504, 65504, 65472, 8064, 16128, 16256, 8128, 1984, 448, 32704, 32704, 32512,
+                 31744, 0, 0]),
+        "4": (582, [0, 384, 384, 25024, 25024, 29056, 29152, 32736, 16352, 16320, 3840, 1792, 1792, 1536, 1792,
+                 1792, 512, 0]),
+        "5": (580, [0, 0, 3584, 8184, 16376, 32760, 32640, 31744, 16128, 8064, 1920, 448, 32704, 32704, 16256,
+                 7680, 0, 0]),
+        "6": (501, [0, 0, 3584, 7936, 7936, 15360, 14336, 30720, 28672, 30592, 61312, 65408, 65408, 65408,
+                 65280, 31744, 0, 0]),
+        "7": (576, [0, 0, 32512, 65408, 65472, 960, 448, 448, 4080, 16368, 32736, 16128, 3584, 3584, 7168,
+                 3072, 0, 0]),
+        "8": (537, [0, 1024, 8032, 16224, 32624, 29680, 29152, 16320, 16256, 15872, 16128, 14080, 13056, 16128,
+                 16128, 7680, 0, 0]),
+        "9": (529, [0, 512, 3968, 8064, 16320, 31168, 32736, 32736, 32704, 384, 896, 896, 896, 768, 768, 768, 0, 0]),
+        ".": (229, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 57344, 57344, 57344, 0, 0]),
+        " ": (370, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    }
+
     def __init__(self, settings):
         try:
             self.early = float(settings["early"]) / 1000
         except ValueError:
             raise ValueError("Timing must be a number, like 25.") from None
+        self.song = "" if settings["song"] == ANY_SONG else settings["song"]
+        self.level = FUNKY_LEVELS.index(settings["level"]) if settings["level"] in FUNKY_LEVELS else 0
+        self.auto, self.tuned = settings["auto"] == "yes", None  # a corrected timing, for the window to show
+        self.picked, self.tries = not self.song, 0
         self.speed, self.next_ready = None, 0
         self.notes = 0
         self.solo = 0  # when this macro last saw a song that it started with Play Solo
@@ -1832,6 +1872,36 @@ class FunkyMacro:
                           for a in range(4) for b in range(4))
                 off += abs(lit * 9 / 16 - int(cls.SOLO[line * 30 + column]))
         return "solo" if off / 240 < 2 else "other"
+
+    @classmethod
+    def read_mean(cls, area):
+        """The Mean MS in the stats after a song. Below 0 is too late. None if it isn't clear."""
+        _, _, w, h = area
+        em, left, base = 0.029172 * h, w / 2 + 0.16301 * h, 0.4666 * h
+        view = Picture(area, left - 0.1 * em, base - 0.9 * em, left + 5 * em, base + 0.2 * em)
+        image = [[min(1.0, max(0.0, (min(view.at(left + (x + 0.5) / 20 * em, base + (y - 15.5) / 20 * em)) - 100) / 110))
+                  for x in range(-1, 100)] for y in range(18)]
+
+        def cost(char, start):  # how badly this character fits there
+            wide, rows = cls.MARKER[char]
+            dots = round(wide * 0.02)
+            return sum(abs((rows[y] >> (15 - x) & 1) - image[y][start + x + 1]) for y in range(18) for x in range(dots))
+        states, done = [(0.0, 0, "")], []
+        for _ in range(8):
+            following = []
+            for bad, place, text in states:
+                for char, (wide, _) in cls.MARKER.items():
+                    whole = text + char
+                    if not re.fullmatch(r"-?(\d{0,3}|\d{1,3}\.\d{0,2}|\d{1,3}(\.\d{1,2})? )", whole) or place > 4300:
+                        continue
+                    state = bad + cost(char, round(place * 0.02)), place + wide, whole
+                    (done if char == " " else following).append(state)
+            states = sorted(following, key=lambda state: state[0] / state[1])[:12]
+        if not done:
+            return None
+        done.sort(key=lambda state: state[0] / state[1])
+        bad, place, text = done[0]
+        return float(text) if bad / (place * 0.02) < 1.8 else None
 
     @staticmethod
     def stats_open(area):
@@ -2025,6 +2095,42 @@ class FunkyMacro:
             sys.setswitchinterval(before)
         return False
 
+    @staticmethod
+    def search_words(name):
+        """What to type in the game's search: the longest part without symbols, which keyboards differ on."""
+        return max(re.split(r"[^a-z0-9 ]+", name.lower()), key=lambda part: len(part.strip())).strip()
+
+    def pick_song(self, run, click):
+        """Search for the song in the game and click the first one found."""
+        run.say(f"finding {self.song}")
+        click(0.0801, 0.2834)
+        run._sleep(0.4)
+        for _ in range(40):  # empty the search box
+            if not run._active():
+                return
+            key_event("backspace", True)
+            key_event("backspace", False)
+            time.sleep(0.012)
+        for char in self.search_words(self.song):
+            if not run._active():
+                return
+            key = "space" if char == " " else char
+            key_event(key, True)
+            time.sleep(0.03)
+            key_event(key, False)
+            time.sleep(0.04)
+        run._sleep(1.5)
+        click(-0.0418, 0.345)
+        run._sleep(1.2)
+        self.picked = True
+
+    def tune(self, area):
+        """Correct the timing with what the game measured in the last song."""
+        mean = self.read_mean(area)
+        if mean is not None and self.notes > 20 and 3 <= abs(mean) < 90:
+            self.early = min(0.15, max(-0.05, self.early - 0.9 * mean / 1000))
+            self.tuned = round(self.early * 1000)
+
     def cycle(self, run):
         """One step. True if a song was played."""
         area = roblox_area()
@@ -2044,17 +2150,29 @@ class FunkyMacro:
             return False
         button = self.button(area)
         if self.solo and (button or self.stats_open(area)):
+            if self.auto and not button:
+                run._sleep(0.8)  # the numbers fade in
+                self.tune(area)
             played, self.notes = self.notes > 0, 0
             if button != "solo":
                 self.solo = 0
             if played:
                 return True
-        if button == "choose":
-            run.say("choosing the song again")
-            click(0.3705, 0.4355)
+        if button in ("choose", "solo") and not self.picked:
+            self.pick_song(run, click)
+        elif button == "choose":
+            run.say("choosing the difficulty")
+            place = max(0, self.level - self.tries)  # the song may have fewer of them
+            click(0.3705, 0.4355 + 0.0596 * place)
             run._sleep(1.5)
+            self.tries += 1
+            if self.song and self.tries > self.level + 2:
+                if self.tries > 2 * self.level + 6:
+                    raise RuntimeError(f"can't find the song {self.song} in the game")
+                self.picked = False
         elif button == "solo":
             run.say("starting the song")
+            self.tries = 0
             click(0.3705, 0.8304)
             self.solo = time.monotonic() + 12  # loading can take a while
             run._sleep(1.5)
@@ -2517,6 +2635,7 @@ class App(tk.Tk):
         self.gpo = dict(GPO_DEFAULTS)
         self.fruit = dict(FRUIT_DEFAULTS)
         self.funky = dict(FUNKY_DEFAULTS)
+        self.job = None
         self.stay_active = True
         self.links, self.autostart = {}, True  # links: Roblox game id -> name in the list
         try:
@@ -2560,7 +2679,7 @@ class App(tk.Tk):
                 json.dump({"games": self.games, "links": self.links,
                            "fisch": self.fisch_settings(), "gpo": self.gpo_settings(),
                            "fruit": self.fruit_settings(),
-                           "funky": {"early": self.funky_early.get()},
+                           "funky": self.funky_settings(),
                            "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
@@ -2812,8 +2931,9 @@ class App(tk.Tk):
         self.search_box.bind("<Return>", lambda _: self.choose(next(iter(self.choices.get_children()), "")))
         self.search_box.bind("<Escape>", lambda _: self.close_chooser())
 
-    def open_chooser(self, title, items, current, done):
-        """items: (name, detail) pairs. done(name) is called with the one picked."""
+    def open_chooser(self, title, items, current, done, free=False):
+        """items: (name, detail) pairs. done(name) is called with the one picked. free: any name can be typed."""
+        self.chooser_free = free
         self.chooser_items, self.chooser_current, self.chooser_done = items, current, done
         self.chooser_title["text"] = title
         self.search.set("")
@@ -2827,11 +2947,15 @@ class App(tk.Tk):
     def fill_chooser(self):
         words = self.search.get().lower().split()
         found = [item for item in self.chooser_items if all(word in item[0].lower() for word in words)]
+        typed = " ".join(self.search.get().split())
+        if self.chooser_free and typed and typed.lower() not in [name.lower() for name, _ in found]:
+            found.append((typed, "Search in the game"))
         self.choices.delete(*self.choices.get_children())
         for index, (name, detail) in enumerate(found):
             self.choices.insert("", "end", iid=str(index), text=name, values=(detail,),
                                 tags=("current",) if name == self.chooser_current else ())
-        self.chooser_note["text"] = (f"{len(found)} shown. Type above to search." if found
+        self.chooser_note["text"] = ("Type any song name from the game." if self.chooser_free else
+                                     f"{len(found)} shown. Type above to search." if found
                                      else "No match. Clear the search and pick \"Other\" if it's missing.")
 
     def choose(self, row):
@@ -2883,18 +3007,45 @@ class App(tk.Tk):
     def build_funky(self, parent):
         self.funky_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
         panel.columnconfigure(1, weight=1)
+        self.funky_buttons = {}
+        for row, (key, label) in enumerate((("song", "Song"), ("level", "Difficulty"))):
+            ttk.Label(panel, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 14))
+            button = ttk.Button(panel, style="Pick.TButton", command=lambda key=key: self.pick_funky(key),
+                                text=f"{self.funky[key]}  \u25be")
+            button.grid(row=row, column=1, sticky="ew", pady=3)
+            self.funky_buttons[key] = button
         self.funky_early = tk.StringVar(value=self.funky["early"])
-        ttk.Label(panel, text="Press early (ms)", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 14))
+        ttk.Label(panel, text="Press early (ms)", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 14))
         self.funky_entry = ttk.Entry(panel, width=8, justify="center", textvariable=self.funky_early)
-        self.funky_entry.grid(row=0, column=1, sticky="w", pady=3)
+        self.funky_entry.grid(row=2, column=1, sticky="w", pady=3)
+        self.funky_auto = tk.StringVar(value=self.funky["auto"])
+        ttk.Checkbutton(panel, text="Fix the timing by itself after every song", variable=self.funky_auto,
+                        onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
+                            row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
             "Plays songs by itself, in solo mode only. It waits if another player joins you.\n\n"
-            "1.  Stand on a stage and pick a 4 key song\n"
-            "2.  Turn off SV charts and Modcharts on the right\n"
-            "3.  Press Start. It plays that song again and again\n\n"
-            "Uses the keys A S W D, and arrows coming down in the middle of the screen. If the stats show "
-            "a Mean MS below 0, raise Press early by that much. Above 0, lower it.")).grid(
-                row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
+            "Stand on a stage and press Start before a song begins. It plays the same song again and again. "
+            "4 key songs only, with SV charts and Modcharts turned off.\n\n"
+            "Uses the keys A S W D, and arrows coming down in the middle of the screen.")).grid(
+                row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
+
+    def funky_settings(self):
+        return {**self.funky, "early": self.funky_early.get(), "auto": self.funky_auto.get()}
+
+    def pick_funky(self, key):
+        def done(name):
+            self.funky[key] = name
+            self.funky_buttons[key]["text"] = f"{name}  \u25be"
+            if key == "song" and name != ANY_SONG and name not in FUNKY_SONGS:
+                recent = [song for song in self.funky["recent"].split("|") if song and song != name]
+                self.funky["recent"] = "|".join([name.replace("|", " "), *recent][:15])
+            self.save()
+        if key == "level":
+            self.open_chooser("Choose the difficulty", [(name, "") for name in FUNKY_LEVELS], self.funky[key], done)
+            return
+        items = [(ANY_SONG, ""), *((song, "Yours") for song in self.funky["recent"].split("|") if song),
+                 *FUNKY_SONGS.items()]
+        self.open_chooser("Choose a song", items, self.funky[key], done, free=True)
 
     def fruit_settings(self):
         return {"moves": self.fruit_moves.get(), "switch": self.fruit_switch.get()}
@@ -3081,7 +3232,7 @@ class App(tk.Tk):
             elif self.current == FRUIT:
                 job = FruitMacro(self.fruit_settings())
             elif self.current == FUNKY:
-                job = FunkyMacro({"early": self.funky_early.get()})
+                job = FunkyMacro(self.funky_settings())
             elif self.current == FISCH:
                 job = FischMacro(self.fisch_settings())
             else:
@@ -3107,6 +3258,7 @@ class App(tk.Tk):
             return
         self.close_chooser()
         self.save()
+        self.job = job
         self.runner.start(job, hours)
 
     def tick(self):
@@ -3135,6 +3287,11 @@ class App(tk.Tk):
             if fresh:
                 action()
         self.prevent_idling()
+        tuned = getattr(self.job, "tuned", None)
+        if tuned is not None:  # Funky Friday corrected its own timing
+            self.job.tuned = None
+            self.funky_early.set(str(tuned))
+            self.save()
         running = self.runner.running
         if self.updater.ready and not running and self.state() == "withdrawn":
             self.restart = True  # nobody is using it, so update now
@@ -3154,7 +3311,7 @@ class App(tk.Tk):
         self.steps["state"] = usual
         second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
         for widget in (self.picker, self.delete_button, *self.pick_buttons.values(),
-                       *self.gpo_buttons.values(), *self.gpo_entries, self.fruit_entry, self.funky_entry,
+                       *self.gpo_buttons.values(), *self.funky_buttons.values(), *self.gpo_entries, self.fruit_entry, self.funky_entry,
                        *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
