@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 16
+VERSION = 17
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1583,6 +1583,8 @@ class FruitMacro:
         def click(across, down):  # from the middle of the picture
             if run._active():
                 click_at(x + round(w / 2 + across * h), y + round(down * h))
+                time.sleep(0.15)  # then out of the way: the game's white cursor can cover the text
+                mouse_move(x + round(w / 2 - 0.3 * h), y + round(0.93 * h))
         click_at(x + round(spin_menu[0]), y + round(spin_menu[1]))
         run._sleep(9)
         for _ in range(3):
@@ -1611,18 +1613,20 @@ class FruitMacro:
         if not now or not run._active():
             return
         mine = next((fruit[0] for fruit in fruits if fruit[1]), None)
-        others = [(fruit[0], place) for place, fruit in enumerate(fruits)
+        others = [fruit[0] for fruit in fruits
                   if not fruit[1] and fruit[0] is not None and fruit[0] < self.MAX_LEVEL]
         top = mine is not None and mine >= self.MAX_LEVEL
         self.finished = top and not others
         if not top or not others:
             return
-        level, place = max(others)
+        level = max(others)
         run.say(f"switching to a level {level} fruit")
-        for _ in range(len(fruits) - 1 - place):
+        for _ in range(len(fruits)):  # back until it's there
+            if not now or not now[2] or now[0] == level and not now[1]:
+                break
             click(-0.016, 0.711)
             run._sleep(1.2)
-        now = self.settle(run, area)
+            now = self.settle(run, area)
         if now and now[0] == level and not now[1]:
             click(0.157, 0.711)
             run._sleep(2)
@@ -2840,6 +2844,8 @@ def main():
             except Exception as error:
                 if app.closing:
                     break
+                if "application has been destroyed" in str(error):
+                    continue  # macOS still talks to the window from before an update
                 app.runner.status = f"Something went wrong: {error}"
         app.listener.join(5)
         if app.restart:
