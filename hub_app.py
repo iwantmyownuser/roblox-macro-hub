@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 22
+VERSION = 23
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1250,7 +1250,7 @@ class GpoMacro:
 FRUIT = "Fruit Battlegrounds"
 FRUIT_DEFAULTS = {"moves": "1234", "switch": "yes"}
 FUNKY = "Funky Friday"
-FUNKY_DEFAULTS = {"early": "25"}
+FUNKY_DEFAULTS = {"early": "8"}
 BUILT_IN = (FISCH, GPO, FRUIT, FUNKY)  # games with their own page instead of typed steps
 
 
@@ -1926,20 +1926,21 @@ class FunkyMacro:
         bright, whole = self.runs(line, 195), self.runs(line, 105)
         guess = self.speed or 1.0 * h / unit
         free = list(tracks)  # a note can stay visible for a moment after it was pressed
-        for start, end in reversed(bright):
-            middle = start + half
-            if start < 3 or end - start < 1.2 * half or middle > target - 0.4 * half:
-                continue
-            best = None
-            for track in free:
-                last_seen, last = track["seen"][-1]
-                off = abs(middle - last - guess * (seen - last_seen))
-                if off < (1.2 * half + 0.018 * guess if self.speed else 5 * half) and middle > last - 2 and (best is None or off < best[0]):
-                    best = off, track
-            if best:
-                track = best[1]
-                free.remove(track)
-            else:
+        heads = [(start, start + half) for start, end in reversed(bright)
+                 if start >= 3 and end - start >= 1.2 * half and start + half <= target - 0.4 * half]
+        found = {}
+        # First the notes that are where they should be, then ones that lag behind after a freeze.
+        for reach in ((1.2 * half + 0.018 * guess if self.speed else 5 * half), 0.13 * guess):
+            for start, middle in heads:
+                if start in found:
+                    continue
+                near = [(abs(middle - track["seen"][-1][1] - guess * (seen - track["seen"][-1][0])), number)
+                        for number, track in enumerate(free) if middle > track["seen"][-1][1] - 2]
+                if near and min(near)[0] < reach:
+                    found[start] = free.pop(min(near)[1])
+        for start, middle in heads:
+            track = found.get(start)
+            if not track:
                 track = {"seen": [], "tail": [], "due": None, "up": None, "hold": False,
                          "down": False, "done": False, "measured": False}
                 tracks.append(track)
@@ -1996,14 +1997,19 @@ class FunkyMacro:
         before = sys.getswitchinterval()
         sys.setswitchinterval(0.0005)
         presser.start()
-        h, alive = area[3], time.monotonic()
+        h, alive, last = area[3], time.monotonic(), None
         try:
             while run._active():
                 seen, lanes, unit = self.picture(area)
-                for lane, line in enumerate(lanes):
-                    self.watch(seen, line, lane, unit, h)
+                if lanes != last:  # the same picture again says nothing about where the notes are now
+                    for lane, line in enumerate(lanes):
+                        self.watch(seen, line, lane, unit, h)
+                last = lanes
+                # The song is over when the targets are gone, or the dark lanes behind them.
                 spots = [int((self.TARGET + side * self.SIZE - self.TOP) * h / unit) for side in (-1, 1)]
-                if sum(any(max(line[spot - 5:spot + 6], default=0) > 120 for spot in spots) for line in lanes) >= 3:
+                under = int((self.TARGET + 1.45 * self.SIZE - self.TOP) * h / unit)
+                if sum(any(max(line[spot - 5:spot + 6], default=0) > 120 for spot in spots) for line in lanes) >= 3 \
+                        and sum(max(line[under - 3:under + 3], default=255) < 105 for line in lanes) >= 2:
                     alive = time.monotonic()
                 elif time.monotonic() - alive > 3:
                     return True
@@ -2613,6 +2619,8 @@ class App(tk.Tk):
         if known not in self.games:
             if self.runner.running and self.current in BUILT_IN:
                 self.runner.stop()  # that macro is for another game
+            if self.game_list.winfo_viewable():
+                self.open_home()  # update which one says "Playing now"
             return
         if self.runner.running:
             if known == self.current:
