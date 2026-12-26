@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 20
+VERSION = 21
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2243,6 +2243,11 @@ class App(tk.Tk):
                                    if key in FRUIT_DEFAULTS})
             else:
                 games = data  # file from the first version
+            # Older versions added every game that was played. Remove those, unless steps were written.
+            added = [name for name in self.links.values() if name not in BUILT_IN
+                     and str(games.get(name, "")).strip() in ("", BLANK.strip())]
+            games = {name: text for name, text in games.items() if name not in added}
+            self.links = {key: name for key, name in self.links.items() if name not in added}
             if games:
                 return {**dict.fromkeys(BUILT_IN, ""), **{str(name): str(text) for name, text in games.items()}}
         except FileNotFoundError:
@@ -2318,7 +2323,7 @@ class App(tk.Tk):
         self.withdraw()
 
     def joined(self, game):
-        """Select the game that was just opened, adding it if it's new."""
+        """Select the game that was just opened, if it's in the list. Other games are left alone."""
         game_id, name = game
         if re.search(r"\bfisch\b", name, re.IGNORECASE):
             self.links[game_id] = FISCH
@@ -2326,20 +2331,19 @@ class App(tk.Tk):
             self.links[game_id] = GPO
         elif re.search(r"fruit battlegrounds", name, re.IGNORECASE):
             self.links[game_id] = FRUIT
+        elif name in self.games:
+            self.links[game_id] = name
         known = self.links.get(game_id)
-        if known in BUILT_IN and name not in BUILT_IN and name != self.current \
-                and self.games.get(name, "").strip() == BLANK.strip():
-            del self.games[name]
+        if known not in self.games:
+            if self.runner.running and self.current in BUILT_IN:
+                self.runner.stop()  # that macro is for another game
+            return
         if self.runner.running:
             if known == self.current:
                 return  # rejoined or teleported inside the same game: carry on
             self.runner.stop()
             self.runner.thread.join(2)
         self.save()
-        if known not in self.games:
-            known = name
-            self.games.setdefault(name, BLANK)
-            self.links[game_id] = name
         self.current = known
         self.show()
         self.save()
