@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 30
+VERSION = 31
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1917,7 +1917,9 @@ class FunkyMacro:
         """The red close button of the stats that show after a song."""
         _, _, w, h = area
         view = Picture(area, w / 2 + 0.38 * h, 0.3 * h, w / 2 + 0.44 * h, 0.345 * h)
-        spots = [view.at(w / 2 + (0.4204 + x) * h, (0.324 + y) * h) for x in (-0.0065, 0.0065) for y in (-0.0005, 0)]
+        # Between the arms of the white cross: left, right, above and below its middle.
+        spots = [view.at(w / 2 + (0.4205 + x) * h, (0.3249 + y) * h)
+                 for x, y in ((-0.0078, 0), (0.0078, 0), (0, -0.0078), (0, 0.0078))]
         dark = view.at(w / 2 + 0.392 * h, 0.324 * h)
         return all(r > 190 and g < 140 and b < 140 for r, g, b in spots) and max(dark) < 70
 
