@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 11
+VERSION = 12
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2264,6 +2264,8 @@ class App(tk.Tk):
         self.steps.see("end")
 
     def close(self):
+        if self.closing:  # macOS can ask twice
+            return
         self.closing = True
         self.hidden = self.state() == "withdrawn"
         self.watcher.closing = self.updater.closing = True
@@ -2319,7 +2321,15 @@ def main():
                 "Drag Roblox Macro Hub into your Applications folder, then open it from there."))
             return False
         app = App(server, hidden="--background" in sys.argv)
-        app.mainloop()
+        # An error here would make the launcher throw this version away, so carry on instead.
+        for _ in range(100):
+            try:
+                app.mainloop()
+                break
+            except Exception as error:
+                if app.closing:
+                    break
+                app.runner.status = f"Something went wrong: {error}"
         app.listener.join(5)
         if app.restart:
             sys.argv = sys.argv[:1] + (["--background"] if app.hidden else [])
