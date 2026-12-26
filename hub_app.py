@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 41
+VERSION = 42
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1584,6 +1584,7 @@ class FruitMacro:
         self.misses = {}
         self.switch = settings.get("switch") == "yes"
         self.checked = None  # when the stored fruits were last looked through
+        self.topped = False  # the equipped fruit reached its highest level
         self.switched, self.next_respawn = 0, 0
         self.finished = False  # every fruit is at the highest level
         self.at_top, self.next_level = 0, 0  # times in a row the level read as the highest
@@ -1894,6 +1895,7 @@ class FruitMacro:
         self.tap("enter")
         self.playing = False  # not a real death
         self.checked = None
+        self.topped = True
         self.next_respawn = time.monotonic() + 3600  # in case it was wrong about the level
         run._sleep(6)
 
@@ -1909,7 +1911,7 @@ class FruitMacro:
         return None
 
     def change_fruit(self, run, area, spin_menu):
-        """Go through the stored fruits from slot 1 and equip the first one below the highest level.
+        """Keep the equipped fruit until its highest level, then equip the first one below that, from slot 1.
         Only uses the shelf. The chest that spins is on the other side of the room."""
         run.say("checking your fruits")
         x, y, w, h = area
@@ -1938,28 +1940,43 @@ class FruitMacro:
             click(-0.016, 0.711)
             run._sleep(1.2)
             now = self.settle(run, area)
-        unclear = False
-        for slot in range(1, 21):  # the first slot that isn't at the highest level
+        unclear, first, slot = False, None, 1
+        while slot <= 20:  # the equipped one is first in line, then the lowest slot
             if not now or not run._active():
                 return
             level, equipped, _, more = now
-            if level is not None and level < self.MAX_LEVEL:
+            if equipped and (level is None and not self.topped or level is not None and level < self.MAX_LEVEL):
                 self.finished = False
-                if equipped:
-                    return
-                run.say(f"switching to slot {slot}, level {level}")
-                click(0.157, 0.711)
-                run._sleep(2)
-                now = self.settle(run, area)
-                if now and now[1]:
-                    self.switched, self.next_respawn = self.switched + 1, 0
+                run.say(f"keeping your equipped fruit, level {level or 'unclear'}")
                 return
+            if level is not None and level < self.MAX_LEVEL and not equipped and first is None:
+                first = slot, level
             unclear = unclear or level is None
-            if not more:
+            if first and equipped or not more:
                 break
             click(0.340, 0.711)
             run._sleep(1.2)
             now = self.settle(run, area)
+            slot += 1
+        if first:
+            while slot > first[0]:  # back to that slot
+                click(-0.016, 0.711)
+                run._sleep(1.2)
+                now = self.settle(run, area)
+                slot -= 1
+                if not now or not run._active():
+                    return
+            if now[0] != first[1] or now[1]:  # a click got lost, so don't equip the wrong one
+                self.checked = None
+                return
+            self.finished = False
+            run.say(f"switching to slot {slot}, level {first[1]}")
+            click(0.157, 0.711)
+            run._sleep(2)
+            now = self.settle(run, area)
+            if now and now[1]:
+                self.switched, self.next_respawn, self.topped = self.switched + 1, 0, False
+            return
         self.finished = not unclear
 
     def cycle(self, run):
@@ -3388,7 +3405,7 @@ class App(tk.Tk):
             "\u2022  Walks out of the safe zone\n"
             "\u2022  Uses every move that's ready\n"
             "\u2022  Clicks Play again when you die\n"
-            "\u2022  Levels your fruits to 300 one by one, starting from slot 1\n\n"
+            "\u2022  Levels your equipped fruit to 300, then the others from slot 1\n\n"
             "Type the numbers of the moves you want. Leave out moves you haven't unlocked, or that "
             "carry you far away. Your moves can hit other players, and dying in a fight costs "
             "bounty, so a private server is safest.")).grid(row=2, column=0, columnspan=2, sticky="w", pady=(14, 0))
