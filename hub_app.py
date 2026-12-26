@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 12
+VERSION = 13
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -277,7 +277,8 @@ elif sys.platform == "darwin":
         _post(app.CGEventCreateKeyboardEvent(None, KEYS[name], down))
 
     def click_at(x, y):
-        point = CGPoint(x, y)
+        global _mouse
+        _mouse = point = CGPoint(x, y)  # later holds happen here too
         for kind in (5, 1, 2):  # move, button down, button up
             _post(app.CGEventCreateMouseEvent(None, kind, point, 0))
             time.sleep(0.05)
@@ -1190,7 +1191,7 @@ class GpoMacro:
             return self.play(run, area, seen)
         if not self.ready(run, area) or not run._active():
             return False
-        run.say("waiting for a bite")
+        run.say(f"waiting for a bite, {self.lost} got away")
         self.click(area, self.WATER)
         end = time.monotonic() + self.BITE_LIMIT
         while run._active() and time.monotonic() < end:
