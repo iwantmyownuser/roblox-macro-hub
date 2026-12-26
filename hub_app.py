@@ -25,7 +25,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 8
+VERSION = 9
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -942,6 +942,23 @@ FISCH_DEFAULTS = {"rod": "Flimsy Rod", "enchant": NONE, "second": NONE, "control
                   "resilience": "0", "cast": "0.5", "nav": "\\"}
 
 
+# ----------------------------------------------------- Grand Piece Online
+GPO = "Grand Piece Online"
+GPO_RODS = {  # from public GPO guides (December 2026)
+    "Common Fishing Rod": "Starter rod",
+    "Rare Fishing Rod": "Better handling",
+    "Epic Fishing Rod": "Better than Rare",
+    "Merchants Banana Rod": "Faster bites",
+    "Angler Rod": "Epic +7% handling",
+    "Jack-O'Rod": "Epic +16% handling",
+    "Lovestruck Rod": "Fastest bites",
+    "ODM Rod": "Epic +15% handling",
+    "Devil Fruit Rod": "Epic +25% handling"}
+GPO_BAITS = {"Common Fishing Bait": "", "Rare Fishing Bait": "", "Legendary Fishing Bait": ""}
+GPO_DEFAULTS = {"rod": "Common Fishing Rod", "bait": "Common Fishing Bait"}
+BUILT_IN = (FISCH, GPO)  # games with their own page instead of typed steps
+
+
 class FischMacro:
     """Cast, shake, reel, repeat. Only looks at the screen and presses keys and the mouse."""
     # Where the reel bar sits, as fractions of the game picture.
@@ -1353,6 +1370,7 @@ class App(tk.Tk):
                              highlightthickness=0, padx=10, pady=8, font=("Courier", self.base))
         self.steps.pack(fill="both", expand=True, pady=(10, 0))
         self.build_fisch(middle)
+        self.build_gpo(middle)
         self.build_home()
         self.build_chooser()
 
@@ -1372,6 +1390,7 @@ class App(tk.Tk):
 
     def load(self):
         self.fisch = dict(FISCH_DEFAULTS)
+        self.gpo = dict(GPO_DEFAULTS)
         self.stay_active = True
         self.links, self.autostart = {}, True  # links: Roblox game id -> name in the list
         try:
@@ -1384,10 +1403,12 @@ class App(tk.Tk):
                 self.stay_active = bool(data.get("stay_active", True))
                 self.fisch.update({key: str(value) for key, value in data.get("fisch", {}).items()
                                    if key in FISCH_DEFAULTS})
+                self.gpo.update({key: str(value) for key, value in data.get("gpo", {}).items()
+                                 if key in GPO_DEFAULTS})
             else:
                 games = data  # file from the first version
             if games:
-                return {FISCH: "", **{str(name): str(text) for name, text in games.items()}}
+                return {FISCH: "", GPO: "", **{str(name): str(text) for name, text in games.items()}}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError, TypeError):
@@ -1395,14 +1416,14 @@ class App(tk.Tk):
                 os.replace(SAVE_FILE, SAVE_FILE + ".broken")  # keep it, don't overwrite it
             except OSError:
                 pass
-        return {FISCH: "", "Example game": EXAMPLE}
+        return {FISCH: "", GPO: "", "Example game": EXAMPLE}
 
     def save(self):
         self.games[self.current] = self.steps.get("1.0", "end-1c")
         try:
             with open(SAVE_FILE, "w", encoding="utf-8") as file:
                 json.dump({"games": self.games, "links": self.links,
-                           "fisch": self.fisch_settings(),
+                           "fisch": self.fisch_settings(), "gpo": self.gpo,
                            "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
@@ -1460,6 +1481,8 @@ class App(tk.Tk):
         game_id, name = game
         if re.search(r"\bfisch\b", name, re.IGNORECASE):
             self.links[game_id] = FISCH
+        elif re.search(r"grand piece online|\bgpo\b", name, re.IGNORECASE):
+            self.links[game_id] = GPO
         known = self.links.get(game_id)
         if self.runner.running:
             if known == self.current:
@@ -1597,7 +1620,8 @@ class App(tk.Tk):
         self.game_list.delete(*self.game_list.get_children())
         for index, name in enumerate(self.games):
             detail = ("Playing now" if name == playing else
-                      "Auto-fishing" if name == FISCH else "Your own steps")
+                      "Auto-fishing" if name == FISCH else
+                      "Fishing, almost ready" if name == GPO else "Your own steps")
             self.game_list.insert("", "end", iid=str(index), text=name, values=(detail,),
                                   tags=("playing",) if name == playing else ())
         self.at_home = True
@@ -1697,9 +1721,34 @@ class App(tk.Tk):
         self.steps["state"] = "normal"
         self.steps.delete("1.0", "end")
         self.steps.insert("1.0", self.games[self.current])
-        is_fisch = self.current == FISCH
-        (self.steps_panel if is_fisch else self.fisch_panel).pack_forget()
-        (self.fisch_panel if is_fisch else self.steps_panel).pack(fill="both", expand=True)
+        for panel in (self.steps_panel, self.fisch_panel, self.gpo_panel):
+            panel.pack_forget()
+        {FISCH: self.fisch_panel, GPO: self.gpo_panel}.get(self.current, self.steps_panel).pack(
+            fill="both", expand=True)
+
+    def build_gpo(self, parent):
+        self.gpo_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
+        panel.columnconfigure(1, weight=1)
+        self.gpo_buttons = {}
+        for row, (key, label) in enumerate((("rod", "Rod"), ("bait", "Bait"))):
+            ttk.Label(panel, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 14))
+            button = ttk.Button(panel, style="Pick.TButton", command=lambda key=key: self.pick_gpo(key),
+                                text=f"{self.gpo[key]}  \u25be")
+            button.grid(row=row, column=1, sticky="ew", pady=3)
+            self.gpo_buttons[key] = button
+        ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
+            "Pick the rod and bait you really have. This doesn't change them in the game.\n\n"
+            "Start doesn't work here yet. The macro first has to learn what GPO's fishing meter looks "
+            "like. Press F7 (fn + F7 on most Macs) while you're catching a fish to save a picture of it."
+        )).grid(row=2, column=0, columnspan=2, sticky="w", pady=(14, 0))
+
+    def pick_gpo(self, key):
+        def done(name):
+            self.gpo[key] = name
+            self.gpo_buttons[key]["text"] = f"{name}  \u25be"
+            self.save()
+        title, items = ("Choose your rod", GPO_RODS) if key == "rod" else ("Choose your bait", GPO_BAITS)
+        self.open_chooser(title, [*items.items(), (OTHER, "")], self.gpo[key], done)
 
     def build_fisch(self, parent):
         self.fisch_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
@@ -1800,8 +1849,8 @@ class App(tk.Tk):
 
     def delete_game(self):
         name = self.current
-        if name == FISCH:
-            messagebox.showinfo("Fisch", "The built-in Fisch macro can't be deleted.")
+        if name in BUILT_IN:
+            messagebox.showinfo(name, f"{name} is built in, so it can't be deleted.")
             return
         if not messagebox.askyesno("Delete", f"Delete the steps for {name}?") or name not in self.games:
             return
@@ -1819,6 +1868,8 @@ class App(tk.Tk):
             self.home_note["text"] = "Click a game first, then press Start."
             return
         try:
+            if self.current == GPO:
+                raise ValueError("GPO fishing isn't ready yet. It needs a picture of the fishing meter first.")
             if self.current == FISCH:
                 job = FischMacro(self.fisch_settings())
             else:
@@ -1891,13 +1942,13 @@ class App(tk.Tk):
         self.steps["state"] = usual
         second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
         for widget in (self.picker, self.delete_button, *self.pick_buttons.values(),
-                       *self.fisch_entries):
+                       *self.gpo_buttons.values(), *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
     def add_click(self):
         if self.at_home:
             return
-        if self.current == FISCH:
+        if self.current in BUILT_IN:
             self.test_picture()
             return
         if self.runner.running:
