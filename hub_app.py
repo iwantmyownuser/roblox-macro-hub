@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 33
+VERSION = 34
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -304,7 +304,9 @@ elif sys.platform == "darwin":
         _post(app.CGEventCreateMouseEvent(None, 1 if down else 2, _mouse, 0))
 
     CHARS = {"\\": (42, False), "#": (20, True), "]": (30, False), "[": (33, False),
-             "`": (50, False), ";": (41, False), "'": (39, False), "=": (24, False), "-": (27, False)}
+             "`": (50, False), ";": (41, False), "'": (39, False), "=": (24, False), "-": (27, False),
+             "(": (25, True), ")": (29, True), "!": (18, True), "?": (44, True), "&": (26, True),
+             ":": (41, True), ".": (47, False), ",": (43, False)}
 
     def tap_char(char):
         code, shift = CHARS.get(char) or (KEYS.get(char), False)
@@ -312,8 +314,7 @@ elif sys.platform == "darwin":
             return
         for down in (True, False):
             event = app.CGEventCreateKeyboardEvent(None, code, down)
-            if shift:
-                app.CGEventSetFlags(event, 0x20000)
+            app.CGEventSetFlags(event, 0x20000 if shift else 0)  # 0: no "fn" left from an arrow key
             _post(event)
             time.sleep(0.05)
 
@@ -1263,13 +1264,249 @@ ANY_SONG = "The one I pick in the game"
 FUNKY_DEFAULTS = {"early": "46", "song": ANY_SONG, "level": "1st from the top", "auto": "yes", "recent": ""}
 FUNKY_LEVELS = [f"{place} from the top" for place in ("1st", "2nd", "3rd", "4th", "5th", "6th")]
 # A few to start with. The game has far more, and any name can be typed.
-FUNKY_SONGS = {
-    "15Lucas": "15Lukas", "Armageddon": "15Lukas", "Bodriotastico": "15Lukas", "Diesisiete": "15Lukas",
-    "Abuela": "Bikini Horrors", "Aloha-Aloha": "Bikini Horrors", "Ayuda Por Favor": "Bikini Horrors",
-    "Barnacles": "Bikini Horrors", "Bibibi Jibabi Ku": "Bikini Horrors", "BubbleTwister": "Bikini Horrors",
-    "Carmaland": "Bikini Horrors",
-    "Your Contract Has Expired": "Robotic Wisp Remixes", "Crossed": "Friday Night Fever", "Detected": "Hex",
-    "Gospel": "Mid-Fight Masses", "Nyaw": "VS Kapi", "Playtime": "VS Huggy", "Dream Battle": "Touhou"}
+# Every line: the mod in the game, then its songs.
+FUNKY_LIST = """\
+Bikini Horrors: Abuela|Aloha-Aloha|Ayuda Por Favor|Barnacles|Bibibi Jibabi Ku|BubbleTwister|Carmaland|Carmaland (Old)|Catch and Fish|Chromosome|Corre Corre Que Te Pillo|Daddatel|El Trigal|F is for Fevil|Finister Finds|Flintstone|For You, Someday|Fortnite 4|Fruitful|Go to Eat|Guater Game|Guater Game (Lefa Mix)|I Am Back|Infinete|Kekkan Draiton|La Odisea De Cobalea|La Playa|Mega Mortal Madness|Miles De Likes|No Phone Zone|Online.bob|Paracetamol|Perdizone|Pool Parti|Pop-A-Corn|Powerscaling|RealBobb|RedKiller|Rempalago|Rent-Due|Rumbeling|Silicosis|So Retro|Sorry, Missclick!|SpongeFunkin'|Spotting|SteamUnlocked|Sunderwater|Those 2 Know|Those Who Know|Trick or Trouble|Tu Linda Madre|Unheard|Ups, Me Caigo!|Vash a Morir|Who|Wordle|Wordle (Lefa Mix)
+Wii Funkin B-Sides: ACP|Ballin (B-Sides)|Boxing Match (B-Sides)|Cleverness|Hax|Hitstun|Light It Up (B-Sides)|Mingle|Punchout|Ruckus (B-Sides)|Sporting (B-Sides)|Sporting (Old) (B-Sides)|Synergy|Target Practice (B-Sides)
+VS Matt B-Sides Legacy: Boxing Match (Legacy B-Sides)|Deathmatch (Legacy B-Sides)|Fisticuffs (Legacy B-Sides)|King Hit (Legacy B-Sides)|King Hit Fefe|Light It Up (Legacy B-Sides)|Revenging|Ruckus (Legacy B-Sides)|Sporting (Legacy B-Sides)|Sporting (Old) (Legacy B-Sides)|Target Practice (Legacy B-Sides)|TKO (Legacy B-Sides)|Wind Up
+Nyaw Wrecked: Nyaw Wrecked
+15Lukas: 15Lucas|Armageddon|Bodriotastico|Diesisiete|iPhone|Mama|N-4-P|P1Nk
+Animation VS.: An Baker|Beesticks|Chickened|Chosen|Dud|Fallen|Guitar Wars|Ignition|Mastermind|Repeater|Rock Blocks|Stickin' To It|Stick Symphony|Unwelcomed|Vengeance
+Anjer: Accelerant|Crossed|Endless|Expurgation|Gospel|Megalovania|Monochrome (Metal Cover by Anjer)
+Antipathy: Accelerant|Battered|Blood Rage|Lockjaw|Madness|Overdrive|Trainwreck
+Arcade Date: 1ST MIX: Drift|Drift (Instrumental)|Dynamism|Dynamism (Instrumental)|Revolution|Revolution (Instrumental)
+B-Side: Bopeebo (B-Side Redux)|Fresh (B-Side Redux)|Dad Battle (B-Side Redux)|South (B-Side Redux)|Spookeez (B-Side Redux)|Pico (B-Side Redux)|Philly (B-Side Redux)|Blammed (B-Side Redux)|Satin-Panties (B-Side Redux)|High (B-Side Redux)|Mother (B-Side Redux)|Cocoa (B-Side Redux)|Eggnog (B-Side Redux)|Senpai (B-Side Redux)|Roses (B-Side Redux)|Thorns (B-Side Redux)|Ugh (B-Side Redux)|Guns (B-Side Redux)|Stress (B-Side Redux)|Shiver (B-Side Redux)
+Baby Blue Brother: Nap Time|Kidz|Baby Blue|Temper Tantrum|Baby's Revenge|Un Aideu|Trackstar|Just Like You|Insignificance|Kitty
+Baldi's Basics in Funkin' (2026 Demo): Basics|Expulsion|Firewall|Lesson (Bad Math)|Lesson (Good Math)
+Basics in Funkin' (Demo): Basics|Lesson|Expulsion|Piracy
+Below The Depths: Sink
+BFDI 26: Average Experience Watching BFDI Creepypastas|Blue Golfball|Blue Golfball (BF Mix)|Bossy|Bossy (Lunchbox Mix)|Cyan's New Groove|Dotted Line|Evil Song|Funny Fellow|Hard Bargain|Hello Operator!|Help Me!|Hey Four! (Hey Two! GF Mix)|Hey Two!|Himshey's|Himshey's (ITRD Mix)|IDFB 2: Bozobrain|Invitational|Invitational (Dearest Mix)|Kill|New Friendly|Newfoundland|Oneshot|Oneshot (Pico Mix)|Syskill|Syskill (Pico Mix)|Time|Track26|Underway|Vocal Chords|Web-Crasher|Web-Crasher (GF Mix)|Well Rounded|Who's There?|Wholesome ! Song Funny Fellow (Spooky Mix)|Wrong Finger|Yoylecone|Yoylefake
+Bloxxin'XFunkin': Not a Noob|Concerning Control|Ro-Bond|Funky Shedsky
+Bob Zeaked: Decayal|Entirely|Go|Idon|Vibrant
+Burning Brawl: Burnt Out|Rebel's Flare|Reignited|Scorched|Warm Presence
+Byte Funkin': Boxbanned|Outlets|Rally Tally|Rocky Road|Roundhouse Knockout|Skater Skirmish|Topspin Tussle
+Carol: Boogie|Body|Carol Roll
+Carol Expanded: BFF|Cinnamon|Encourage|Harmony|Jammin|Pico is Jammin|Rhythmic|Showdown|Sky High
+Chaos Nightmare: Phantasm
+Cirno's Funky Rappin': Chirumiru|Perfect Math
+CN Takeover: Brothers In Arms|My Brother|Quiet|Quiet (Beta)
+Computerized Conflict (VS TCO): Adobe|Adobe (Old)|Alan|Conflict|Diva (TCO Cover)|End Process|Victim
+Cosmo Calamity: Bad-Gateway|Not-Found|Service-Unavailable
+Creative Burnout (VS Sulayre): Dear Friend|Hobbies|Looperman (Remastered)|Rage Music|Your Creator
+Cyber Sensation: Open System|Mask|Last Hope|Virus
+D'lowing: Blackout|D'lowing|Lemon Lime|Monsters (Erasure Remix)|Yarlow
+Deimos: Slaughter Speedway
+Dimensional Funkin': Aquarium Park|Bless|Blossom|Blue Blur|Blue Finale|Chaos Control|Dashin Genesis|Diamond|Endless|Endless (Synthio Remix)|Game Breaker|Green Hill|Haste Test|Hedgehog Rumble|Ice|Infoverzero|Lighteddream|Reach|Ring'd Up|Speeddemon|Spin Ball|Starfall|Tropical Resort|True Blue|Ultimated|Unilluminated|Wind|World
+Doki Doki Takeover!: High School Conflict|Bara no Yume|Your Demise|Rain Clouds|My Confession|My Sweets|Baka|Deep Breaths|Obsession|Reconciliation|Crossed (Yuri Mix)|Beathoven (Natsuki Mix)|It's Complicated (Sayori Mix)|Glitcher (Monika Mix)|Poems n' Thorns|Dual Demise|Epiphany
+Doki Doki Takeover! - BAD ENDING: HOME|Markov|Stagnant
+Dusttale: Anthropophobia|D.I.E|Drowning|Hallucinations|Last Hope|Psychotic Breakdown|Red Megalovania|The Murder
+Entity: Godrays|Parasite|Promenade|Shotgun-Shell
+Exparagon: Paragon|Petal|Planetary|Trapped
+Fangirl Frenzy: Fandemonium|Fandemonium (Beta)|Frenzy|Nightfall
+Fire In The Hole: Breezy Plains|Burning Landscapes|Burning Landscapes Legacy|Confirmation|Dash|Detection|Ditekter|Entwined Fate|Firing Holes|Flaming Pits|Flaming Pits Legacy|Full Stop Punctuation|Gravy Shadows|Greetings|Moist Hills|Revenge|Rocky Grounds|The Best Song Ever
+Fizzy: Checkpoint|Runaway|Short Deadline
+FL: Eferu|FL Slayer|Fruity Reeverb 2
+FNF Lullaby: Safety Lullaby|Left Unchecked|Monochrome|Missingno|Mount Silver Over Lost Silver
+FNF Rev-Mixed: Ballin' (Rev-Mixed)|Boxing Paradise|Disadvantage|Fight It Up|Final Destination (God Mode) (Rev-Mixed)|Final Destination (Rev-Mixed)|Fisticuffs (Rev-Mixed)|King Hit (Rev-Mixed)|Knockout (Rev-Mixed)|Light It Up (Rev-Mixed)|Matt Bounce (Rev-Mixed)|Night Of Nights (Rev-Mixed)|Power Link (Rev-Mixed)|Purgatory (Rev-Mixed)|Rejected (Rev-Mixed)|Revenge (Rev-Mixed)|Ruckus (Rev-Mixed)|Sporting (Rev-Mixed)|Tread Lightly
+FNF: 8R MIX: Bopeebo (Eighter Mix)|Cocoa (Eighter Mix)|Darnell (Eighter Mix)|Guns (Eighter Mix)|Lit-Up (Eighter Mix)|Philly-Nice (Eighter Mix)|Pico (Eighter Mix)|Tutorial (Eighter Mix)|Ugh (Eighter Mix)
+Friday Night At The Club!: Billionaire-Brawl|Bloodsucker|Cheer|Clowntown|Ego|Egoistic|Forgor|Frenzy|Goodfellas|Hallucinate|Mad|Mainframe|Meeyano|Neoteric|Odyssey|Orbit|Ouch|Phantom|Rebound|Ricochet|Rocker|Sad|Scarlet|Vampiric|Vast|Vibe
+Friday Night Fever: Milk Tea|Metamorphosis|Void|Down|Thriller|Legendary|Star Baby|Last Meow|Bazinga|Crossed|Player|Bad Nun|Makomelon|VIP|Retribution|Honey|Bunnii|Throw|Mild|Spice|Party Crasher|Girl|Chicken Sandwich|Funky|Hallow|Portrait|Soul|Hardships|Space Demon|Farmed|C354r|Run
+Friday Night Foundation: Captivated|Decaying|Me|My World|Terminated|Vivicetion
+Friday Night Madness: Magnified: Agency|Champion|Consternation
+Friday Night Mashup: Ardyssey|Autumn|Breakdown|Contemplating Space|Corruption|Corruption (B-Side)|Dread|Fear|Leaf Decay
+Friday Night Trepidation: Sleeping Tragedies|Endless Sleep|Endless Nightmare|Tall Figure|Slender|Sight|Champion Battle|Uncertain Demise|Lost Soul|Dream This Guy|Epic Rap Battle|Trespasser|No Head Red|Lullaby|Beyond Death
+Funk! Miss Nagatoro: Toyboy
+Funkdela Catalogue: Grace|Think|Scary Night|Distraught|Gift|Th0nk
+Funkin' At Freddy's: Celebrate|Follow Me|Midnight|You Can't|Nightmare|Just a Theory|Umbra|Fourth Wall|Fazbear
+Funkin' Is Magic: Babs Sneed|BLOCKHEAD|Cupcakes|Discord|Fun|Guerrilla Girl|Looking Glass|Push|Smile|Smile HD
+Funkin' Physics - VS Trollge: Trolling|Mistake|The-Incident|Absurde
+Funkin' Triathlon: Ackshally|Add It Up|Superior Intellect|Who-Asked
+Funky Friday Celebratory Mod: Chamoy|Chartering|Chartering (Anzo Remix)|Cheese Rush|Dancing|Interjection|Maintain|Maintain (Old)|One on One|Program|Sussus Situation|Sussy Wussy|Vote Out
+Funky Friday OST: Beatbox Cactus|Chaoz Fantasy Remix|Cheese Rush (Anzo Remix)|Locked In|Project 03: The Hunt|Quarrel|The Big Cheese|The Hunt (Remixed)|Tutorial
+Hank High Effort (Demo): Assassination|Mercenary|Murderface
+Hazy River: Headache|Nerves|Release|Fading|Good Enough|Lover|Tug of War|Take a Swig of This!|Animal|Dilemma|DROWNING|Tone It Down
+Hex: Dunk|R.A.M|Hello-World|Glitcher|Cooling|Detected|Encore|Glitcher (Remix)|Java|LCD
+High Effort Ritz: Cheeses|Ritz|Rolling
+HoloFunk: Tutorial (Mio)|Tutorial (Nene)|Live Again|RIP|Callie Battle|Sharkventure|Mythbuster|HAACHAMA|Botan|LaLion|Poi|Lioness' Pride|Lioness' Pride (Camellia)|Friday Night|Cinderella|Gangimari|Hands|Hinotori|Fry Fry Party|Red and Black|Lively Boppin'|HAACHAMA EX|Weather Hackers|Killer Scream
+Hotline 024: Broadcasting|Mirror Magic|Fandomania|Killer Queen|HyperFunk|Sugarcrush|SmokeBomb|Overdrive|Expurgated|Soda Disco Funk|Armageddon|Thunderstorm|CG Megamix|Promenade|Deathmatch|Night Land|Uncanny Valley|Close Chuckle|Extraterrestrial|Deep Poems|Satellite Picnic|Fun is Infinite|Astral Projection
+Impostor FAKEOUT!: Frightawning|Slayride
+Incident 1: Bloggy (Hank Mix)|Conquest|Conquest (Boy Mix)|Conquest (Pico Mix)|Crash Course|Hubris|I'm Huggy! (Hank Mix)|Mulched|Playtime (Hank Mix)
+Indie Cross: Snake Eyes|Technicolor Tussle|Knockout|Whoopee|Sansational|Final Stretch|Burning in Hell|Imminent Demise|Terrible Sin|Last Reel|Nightmare Run|Hellish Funkin|Bonedoggle|Bad To The Bone|Ritual|Freaky Machine|Devils Gambit|Bad Time|Despair|Saness|Gose|Gose Classic
+Keoni's Corner: Fire Through the Flames (NES Remix)|Left Unchecked (Keoni Cover)|Senpai Polkka|Riggy Mortis
+Kreadian Funk: Bloodbath|Blue Sphere|Cybered Feelings|Dragonsnaps|Error 404|Error 404 (Minus Remix)|Eyeball|Goners|Gouged|HDMI|Kreadian Knockoff|MUTILATION|Mystery|Oli Clot|Orb|Output|Overcharged|Power On|Power On (Minus Remix)|Rave 404|Retina|Robot's Command|Scan|Scan (Minus Remix)|Shepherd|Shepherd (Legacy)|Solder|Spherical|Tentacles
+Lasagna Melody: The VHS: Dancy Writer|Sleepy Kitty|Wacky Doggy
+Lofi Funkin': Better Times|Dial It Back|Dial It Back Remix|Forever Changing|Heartbroken|Imaginations|Lofi Funkin'|Purity|Reflections|Reflections (Remix)|Reflections 2|Serenity|Slow Jam|Sober|Stargazing|Sunset|Twilight Serenade|Twilight Serenade Remix
+Loggo's Halloween: Boo|Boo 2: The Other One|Christmas|Christmas (HARD)|Halloween
+Lullaby (Legacy): Amusia|Bygone Purpose|Death Toll|Dissension|Frostbite|Lost Cause|Purin|Safety Lullaby
+MADNESS Incident: 0201A: Assassination|Expurgation (2024 Remix)
+Mario's Madness: It's a me|Golden Land|I HATE YOU|Alone|Apparition|Powerdown
+Matt VS. The World: Bunboxxin 2|Cassandra|Cheek|Cuts|Foodfight|High End|Imitation|Limiter|Miipostor|Nunny Bunny|Oran|Reflex|Scareez|Stereophonic|Tarnished|Tetanus
+Matt's Redemption: 2FACE (Humble)|2FACE (Spite)|Abstrakt|Astro|Ballin' (Redemption Mix)|Blame|Bruiiser|Champiion|Cosmic|Final Fist (Redemption Mix)|Juice|Low Blow|Lunar|Mastery (Redemption Mix)|Nebula|Redemptiion|Riice|Sketch|Unfortunate (Redemption Mix)|Wii Space (Redemption Mix)
+Matt26: Backmatt|Power Duo|Riled-Up|Ruck
+Meatcanyon's Mutation: Disgusting|Massacre|Wooden Boy
+Medical Euphoria: Arrhythmia|Bradycardia|Code Blue|Code Blue (CT)|ICU|Medical Malpractice|Medical Malpractice (CT)|Tachycardia|VHF|VHF (CT)
+Mid-Fight Masses: Parish|Worship|Zavodila|Gospel|Casanova
+Miku Mod: Loid|Endurance|Voca
+Mind Games: Psychic|Wilter|Uproar
+Mistful Crimson Morning: Cannibalism|Dead Hope|Dehydrated|Doomsday|Dumped|Humiliation|Mist|Plagerize|Sanguilacrimae|Satisfaction|Served|Tortured
+Mistful Crimson Morning (Reboot): Dehydrated|Delivery|Dripward|Humiliation|Paradise|Propaganda|Surrogate
+Monotono: Accelerant (Monotono Cover)|Chaos (Monotono Cover)|Defeat (Monotono Cover)|Foolhardy (Monotono Cover)|Glitched Gen (Monotono Cover)|Left Unchecked (Monotono Cover)|Monochrome (Monotono Cover)|No Villains (Monotono Cover)|Reactor (Monotono Cover)|Roses (Monotono Cover)|Skater Skirmish (Monotono Cover)|TALLADEGA (Monotono Cover)
+Monstercat: Crab Rave|Drifters|Epic|Glide|Hold On|Moshi|New Horizons|Play|Shiawase
+Neon: Highrise|Ordinance|Transgression
+Neonight Mashups: Chaos but Everyone Sings it|Ejected but Everyone Sings it|Termination but Everyone Sings it (Neonight)|Unknown Suffering but Everyone Sings it
+NuSky: Blue|Buffer|Chainlock|Dandelion|Friend Whenever|NuSky|Sky Forever|Star
+Omnipresent: Omnipresent|Quadruple Quarrel|Souls
+Online VS Challenges: Accelerant|Challeng-Edd|Challeng-Edd (End Mix)|Unloaded
+Orenji Music: High|Roses|R.A.M|Zavodila|Casanova|Release|Genocide|Parasite|SPACE BOY (Electro House Remix)
+Pac'n Funkin': Cornered|Dig|FB|Ghostly|Mania|Midway|Mood Shift|Pakku
+Peculiar Colours: Antagonized|Consequential|Dyspeptic|Ill Lit|Non Compos Mentis|Trample
+Perdition: 8F|Curse|Homicide|Malfunction|Prologue|Strangled|Strangled (Mario Mix)|Tarnished
+Pibby Corrupted: Corrupted Hero|Brotherly Bond|Gummy Substance|Elastic Destruction|Glitched Duo|Together Forever|Glitched Gem|My Friends|Over Worked|No Hero|No Hero Remastered|Blu|Gunshot|I'll Be Fine|Save The Day|The Chance|You Can't Save Them
+Pico Vs Matt: 3hot
+Pico Vs Tankman: Familiar Encounters|Pico Files his Taxes
+Plants VS Rappers: Bloom n Brains|Bad Bush
+Playable Final Escape: Final Escape
+Pumpkin Pie: Agony|Bloodlust|Deformation|Highway|North|Pay|Splatter|Sweet Tooth
+Pure Furies: Pure Furies|The Sea
+QT: Carefree|Carefree (Classic)|Careless|Careless (Classic)|Censory Overload|Censory Overload (Classic)|Cessation|Cessation (Classic)|Termination|Termination (Classic)
+QT Rewired: Blissful|Blissful (Pico)|Obliterated
+Retaken Sanity: Inharmony|Wake Up|Unwind|Happy End|Silent Hill|Grey
+Robotic Wisp Remixes: Your Contract Has Expired|Blammed (Robotic Wisp)|Dad Battle (Robotic Wisp)|Roses (Robotic Wisp)|Thorns (Robotic Wisp)
+RoFNF Funkin': 2FAR|:3|Camp|Covitous|Dlemon|Mmm|Pibbys|Rhythm Feud
+Ron Jr: RON JR
+Ruvente-Night Masses: Archvente|Clandestine Ditty|Cool Matis|Dominance|Harmony|Matins|Rosebass|Serafim|Together|Vibe Check
+Salty's Sunday Night: Best Girl|Father's Daughter|Daughter Complex|Salty Love|Sweet N' Spooky|Sour & Scary|Opheebop|Protect|Defend|Safeguard|Indie Star|Rising Star|Superstar|Order-Up!|Rush-Hour!|Freedom!|Buckets|Logarithms|Terminal
+SanoBoy: Gospel (VS Whitty)|Zavodila (VS Whitty)
+SantiOkuu: Expurgiosys|Caramelldansen (SantiOkuu Remix)|Rockefeller (SantiOkuu Remix)|Super Funky Idol
+Saturday Morning Skirmish: Rhythm Rally|Versus
+Secret Histories: Best Friends|Confrontation|Dark Secrets|Deadly Obsession|Red Flag
+Seek's Cool Deltarune Mod: All Stars|Astra Perumbulis|Chip Ahoyeth|Goner|HYPERLINK|In My Way|Ragdoll Chaos|Showstopping|Smile Award
+Shaggy x Matt: Power Link|Revenge|Final Destination
+Sharv Mashups: Copycat but Everyone Sings it|Nerves but Everyone Sings it|Release but Everyone Sings it
+Skalloween Spectracle: All Saints Scramble|Eleventh Hour|Superduperstitious
+Sky Remanifested: Forever|Sky|Manifest|Forever HIGH|Sky HIGH|Manifest HIGH|Phantasm|ExUrggAtion|Sunshine|Light Blue|Sez|Overfilled|Crack
+Soupsilon: Fallen Symphony|Freedom Dive|AZUMAKA GAMMA SQUAD|GHOST|Rude Babaage
+Stardust Tunes: Fang Remix|Gospel Remix|K.O.U. - Cosmic Remix|Nerves (Stardust Remix)|Rain Clouds|Ugh|Guns|Stress
+Starlight Mayhem: Rebooted: Inverted-Ascension|Inverted-Ascension (Old)|Echoes|Echoes (Old)|Artificial|Parallax|Starstorm|Coda|It's Complicated
+Starving Artist: Hunger|Aspirer|Crybaby|Empty
+Step Right Up: Deep Dream|Evilkaru|Face Me|Godkiller (Act 1: Void to Flame)|Mind's Eye|Mortis|Nasu|No More|The Escapade (Act 1: Hush, Hush, Behind the Door)
+SV Music: Body F10ating in the Zero Gravity Space|Distorted Space|Lunar Abyss|Obby Soda|Polyriddim|Racemization|Wizards
+The Golden One: Carnitas|Isolation|Isolation (Fanon)|Night-Sky
+The Holiday Mod: Deck|Holiday|Holiday Classic|J.A.W.A|Plum|Santa|Demolition|Feliz|Hark|You|Zanta
+The Nefarious Mr. Barnacle: NEFARIOUS
+The R3take Collection: Hes Red!|I'm Wing Gaster!|Thats Not Red!?|Unemployed
+The Trollge Files: Philophobia|Sadness|Rage|Incident|Redemption|Pteromerhanophobia|Technophobia|Glossophobia|Dystychiphobia|My Dear|Athazagoraphobia|Your Mom|Daisuki
+The X Event: Overwrite|Inking Mistake|Relighted
+Touhou: Lunar Clock|Night of Nights|Bad Apple|Reisen's Theme|Koishi's Theme|Rumia's Theme|Shinmyoumaru's Theme|Cirno's Theme|Marisa's Theme|Miko's Theme|Mokou's Theme|Nitori's Theme|Aya's Theme|Flandre's Theme|Nue's Theme|Dream Battle|Remilia's Theme|Suwako's Theme|Yoshika's Theme|Utsuho Reiuji's Theme|Yukari's Theme|Youmu's Theme|Okina's Theme|Odoru Mizushibuki|The Sea Where One's Home Planet Reflects|Junko's Theme|Suika's Theme
+Tricky (Legacy): Improbable Outset|Madness|Hell Clown|Expurgation
+Tux Trouble: Chuck'z|Chuck'z (Duet)|Daemon|Daemon (Duet)|Exorcism|F.L.O.S.S|Fangs|Flame War|S.T.Y.L.E|Troublemakers|Troublemakers (Duet)|True Trolling
+Twinsomnia: Boogieman|Power Hour|Roughhouse|Sleeptalk
+Undertale: Megalo Strike Back|Megalovania (Camellia Remix)|Rude Buster (Camellia Remix)
+Viernes Noche Chile: Tesoro Nacional: Chuncho|Chupeteao|Condoriku|Consentida|Fonda Fight|Golazo|La Gran Apuesta|Megamix Anti-18|Mouske Choque|Noche de Fonda|No More Cueca|Piantes|Puro Metal Po'|Your Fonda My Anticuchos
+Vitor0502 Mashups: Astral Calamity but Everyone Sings it|Bushwhack but Everyone Sings it|Casanova but Everyone Sings it|Expurgation but Everyone Sings it|Final Destination but Everyone Sings it|Missingno but Everyone Sings it|Termination but Everyone Sings it (Vitor0502)|You Can't Run but Everyone Sings it
+VS .EXE: Too Slow|You Can't Run|Triple Trouble|Endless|Cycles|Execution|Too Fest|Chaos|Sunshine|Faker|Black Sun|Milk|Personel|Fatality|Fight or Flight|Gotta Go|Malediction|Manual Blast|Perdition|Prey|Round-A-Bout|Substantial|Too Slow Encore
+VS Ace: Concrete Jungle|Noreaster|Sub-Zero|Frostbite|Cold Front|Cold Hearted|Cryogenic|Groundhog Day|North|Ectospasm (Ace Version)
+VS Aflac: Loaf|Loaf (Classic)|Blazeborn|Blazeborn (Classic)|The End|The End (Classic)|Chorus|Chorus (Classic)|Pillars|Chaos|Crisis|Destruction|Trance|Copy Cat
+VS AGOTI: Screenplay|Parasite|A.G.O.T.I
+VS Alfie: Cryptic|Debt|Forest Fire|Goat|Spectral Sonnet|The Bell|VS Ralsei
+VS Alfie - Megamix!: All Saints Scramble|Candlelit Clash|Forest Fire|Goat Remake|Goated|Heart Attack|Interrupted|Jelly Jamboree|Mansion Match|Minimize|Pasta Night|Spectral Sonnet|Spectral Sonnet Beta|Spooks
+VS Alfie - Moonlight Serenade: Anemoia|Channel Surfers|Convicted Love|Dreamcatcher|Eye of the Beholder|Forest Fire|Jammed Cartridge|Menu Theme|Punch Buggy!!!|Rooftop Talkshop
+VS Annie: Good Enough|Lover|Tug of War|Animal
+VS Auditor: Encavmaphobia|Captivity|Damnation|Dissension|Gateway|Monochrome|Supremacy|Unhinged
+VS Beegie: Popsicle Sticks|Swingin|Teehee
+VS Blackjack: Ambush|Busted|Daemonophobia|Deal With The Devil|Elimination|Epic|Gamble|Place Your Bet
+VS Bob: Sunshine|Withered|Run|Ron|Trouble|Onslaught|Little Man|Ron (B-Side)|Ron (Wreach Remix)
+VS Botfriend: Screw Loose
+VS Brick: Brick|Dripping|Him|Kill Issue|Spit It Again
+VS Bum Kicker: Bum|Kicker
+VS Bunny: Musical Memory
+VS Camellia: First Town of This Journey|Liquated|Why Do You Hate Me?|Quaoar|Crystallized|Nacreous Snowmelt|GHOST|GHOUL|GHOST (VIP)|Dance with Silence|Burning Aquamarine|TremENDouS|Tomato Town|TOAST
+VS Cloud: Cloud|Hurricane|Rain|Silver Lining
+VS Coco: Calm|Calm-Paster|Joyful
+VS Cyclops - Speed.GIF: Control (Loaded)|Control|Instigation|Manipulation
+VS Cyrix: Assembly|Voltage|Integer Overflow|System Crash|Mosfet|OVERCLOCK|Reboot|Wattage|Boolhardy|Frostbyte|Nosignal
+VS Damn Daniel: Heartache|SANS.|Spamton
+VS Dave & Bambi - Volume 1: Adventure|Backseat|Blocked|Bonus Song|Bot Trot|Corn Theft|Glitch|House|Insanity|Kabunga|Master|Maze|Overdrive|Polygonized|Roofs|Splitathon|Supernovae|Vs Dave Rap 2|Warmup
+VS Dave and Bambi: Warmup|House|Insanity|Polygonized|Blocked|Corn Theft|Maze|Splitathon|Shredder|Greetings|Interdimensional|Rano|Supernovae|Glitch|Master|Kabunga|Roofs|Furiocity|Recursed|Bonus Song|Bot Trot|Escape from California|Adventure|Overdrive|Mealie|Indignancy|Memory|Cheating|Unfairness|Exploitation
+VS Documic.txt: BP (Encore)|Format Fight|Minor Inconvenience|New Document|PC Takeover|System Captured|The Awesome (Encore)
+VS Door Stuck!: Alliance|Can't Make It|Door Freeman|Door Madness|Door Stuck|Genuine Sucker|Spheres Stuck
+VS Eteled: Dream of Peace|Diagraphephobia|Post Mortal|Plaything|System Failure
+VS Ethernet: Else If|Jammed|Right Now|Scientist fix a Printer
+VS Filip: BIG CHANCE!!|Countertop|Say My Name, Elyse
+VS Fireboy & Watergirl: Crystal|Expurgation|Flash Games|Friv|Last Game|Temple
+VS Flippy: Flippin Roll|Happy|Massacre|Flippin Out|UnFlipped Out
+VS Flippy: Flipped Out! (Demo): Triggered|Slaughter|Assault
+VS FNaF 1: The Fazbear|Inside the Shell|Broken Inside|First to Go|Terrorizing|Shut the Door|Midnight Snack|Rummager|One More Bite|Pirate Adventure|Walk the Plank|Lost at Sea|The Happiest Day|Freddy Snailbear|Power Outage|Backroom|Beatbox|Dead Inside|Let Us In
+VS Garcello: Headache|Nerves|Release|Fading
+VS Gingerboy: Brave|Ink|Moon|Pastry|Sugar Rush|Supreme
+VS Herobrine Reborn / Reborn Tales: Bedrock|Bloodlust|Crashlog|Creepypasta Clash|Cutoff|Danger|Danger (Classic)|Deathwish|Deletion|Desolation|Diverge|Fallen|Final Warning|Final Warning EMIX|Final Warning SMOKEMIX|Nevermore|No Escape|No Escape EMIX|No Escape HELLMIX|Petrify|Roasted Beef|Shootout|Sighting|Summon
+VS Huggy: Playtime
+VS Impostor (Legacy): 49|Armed|Ashes|Blackout|Boiling Point|Chewmate|Chippin'|Chipping|Chlorophyll|Crew Homicide|D'low|Danger|Defeat|Delusion|Don't Lied|Double Kill|Double Trouble|Drippypop|Ejected|Esculent|Finale|Greatest Plan|Heartbeat|Identity Crisis|IDK|Inflorescence|Insane Streamer|Lemon Lime|Lights Down|Magmatic|Mando|Meltdown|Monotone Attack|Neurotic|O2|Oversight|Ow|Pinkwave|Pretender|Reactor|Reinforcements|Rivals|Room Code|Sabotage|Sauces Moogus|Stargazer|Suspect|Sussus Moogus|Sussus Nuzzus|Sussus Toogus|Sussy Wussy|Titular|Tomongus Tuesday|Top 10|Torture|Triple Threat|Trot Away|Turbulence|Victory|Voting Time|Who
+VS Impostor (UPDOG): Meltdown|Sabotage|Sussus Moogus
+VS Impostor: Black Betrayal: Betrayal|Betrayal (Blackout Remix)|Deceived|Defeat (B-Sides)|Double Trouble (Blackout Remix)|Double Trouble (Remix)|Overboard|Overboard (Blackout Remix)|Reactor (B-Side)|Report-Edd|Skinwalker|Sussus Pibbis|Top Ten Sus|Top Ten Sus 2|Unhinged
+VS Impostor: Black Betrayal DX: Altercation|Betrayal DX Remastered|Blazing Duo|Conductor|Deceived|Malfunction|Prevail|Reactor|Report Red|Terror|Unhinged
+VS Isaac: Acceptance|Avarice|Decide|Delirious|Innermost Apocalypse|Misperception|Sacrificial
+VS JARED: Get Real|Mullin
+VS Jimmy: Abstract|Dead End|New York Slide|Palette|Rough Draft|Unwell
+VS K.O.U.: Space-Boy|Cosmic|K.O.U.|Lockdown|Quasar|Twinkle
+VS KadeDev: Cough|Jumpin'|Banger|Finale|Happy
+VS Kapi - Arcade Showdown: Meowgun|Scratch Post|Catnip|Pyoro|Sanctuary|Wocky|Beathoven|Hairball|Nyaw
+VS Kirby Dave: Absurd|Apprehended|Bars|Chippy|Dead Hope|Funhouse|Green Screen|Heavy Metal|Kirbstomped|Kirby Dave.png|My Baldi|Quirk|Radiation|Realization|Shut Up|Skunktank|Spiked Up|Squabble|Squirkle Warp|Stars|Stunk Up|Torment
+VS Lav: Dream Natura|Nature|Tempting
+VS LongestSoloEver: Amplified|DAW Wars|DAW Wars (Mania Mix)|Gain Stage|Gain Stage (Mania Mix)|Limiter|Means of Destruction
+VS Lucky Boy: Lucky Boy|Luckylife|Nightlight|Nightmare
+VS Mami: Connect|Reminisce|Salvation|Mamigation
+VS Mann Co: Atomic Punch|Maggots|Inferno|Iron Curtain|Frontier Justice|Clinical Trial|Infiltrator|Property Damage|Monochrome|Honorbound|Eyelander|You Can't Run|Strongermann|Dispenser|Trolling|Skill Issue|Sniper
+VS Masterz: Blimey|Bruv|Innit|Terminus (Tsuraran Remix)
+VS Matt: Light It Up|Light It Up (Old)|Ruckus|Ruckus (Old)|Target Practice|Target Practice (Old)|Sporting|Boxing Match
+VS Matt WIIK 3: Fisticuffs|Wind-Up|Deathmatch|King-Hit|Light It Up|Ruckus|Target Practice|Sporting|Boxing Match|Fishycuffs|Incursion|TKO|Uppercut
+VS Matt Wiik 4 (Fanmade): War of Honor|Opponent|Combat|Endless Battle|Champion|Purgatory
+VS Max: Boarding|Dripstanation|Maxochrome|Miscalculated|Power Down|Stop Signs|Sweet Scoops|Takeover|Tom Foolery|Y.H.A.A.Y.D
+VS Minds: Abysm|Aurora|Constellation|Goofy Ahh Bear
+VS NekoFreak: The Date|Red Flag|GTHO|Left Swipe|Tripping|Datura Dynamo|Smol|Frontin|Hubris
+VS Nonsense (v1.5): Baffled|Common Sense Reoccurance|Contextual|Get Out|Gibberish
+VS Ohagi: Ebullient|Floor Vanquisher|Night Sky|Night Walker|Promenade|Reverberation|Shooting Star|Skyscraper
+VS Pac-Man: Judger|La-Grasa|Power-Ups|Professional
+VS Pompom: Sugar Cookie|Key Lime|Stomachache|Biscuit|Gateau|Pom Pomeranian
+VS Rainbow Friends: Friends to Your End
+VS RetroSpecter: Satisfracture|Spectral|Retro|Ectospasm|Ectospasm (Apocalypse)|Fuzzy Feeling|Acidiron|Acidiron (Hell)|Brownstorm|Corruptro|Ectotastic|Fuzziest Feeling|Heartmelter|Icebreaker|Mompoms|Overtime|Postgame|Preppy|Preseason|Satisflatter|Satisfracture (Remix)|Scaly Feeling|Sigma
+VS Ron: Ayo|Bloodshed|Trojan Virus|File Manipulation|Atelophobia|Factory Reset|Trouble|Bijuu|Ayo (B-Side)|Bloodshed (B-Side)|Trojan Virus (B-Side)|Atelophobia (B-Side)|Factory Reset (B-Side)|Dave FNF|Pretty Wacky|Wasted
+VS RON: Memes Forgotten: Bloodwrath|Internal Bleeding|Lost Files|Pretend
+VS Sasn: Snas
+VS Scrape (Demo): Mistake
+VS Shaggy: Eruption|Kaio-Ken|Blast|Super Saiyan|Eater|Soothing Power|Thunderstorm|Dissasembler|Astral Calamity|TALLADEGA|Big Shot
+VS Sketchy: Line Art|Sketched Out|Rip And Tear
+VS Slenderman: Access Denied|Engage|Play With Me|Static|Thanatophobia|Unstable
+VS Sly: Busted|Demise|Dumb|Expire|Hoodie|Minus Rematch Remix|Nightmare|Quake|Quake Remix|Rampage|Reality|Rematch|Resonance|Roger|Sly|Slyception|Sly Reel|Torment|Untitled|Wow
+VS Soup: Overflow|Souped Up
+VS Static: Buzz|Funk|Genesis|Midnight Channel|Primetime
+VS Steve: Bonk|Bos|Copper|Craft Away|Craft Away (Old)|Entity|Espionage|Fast Travel|Gapple|Iron Picks|Iron Picks (Old)|Kick|Mine|Overseen|Overseen (Old)|Retired|Suit Up|Suit Up (Old)|Tick Tock|Tick Tock (Old)|Underrated|Underrated (Old)|UOH|UOH (Old)
+VS Stickman: Sticking|Fight|Serious|Boombox|Wreath Soul|Atomixx
+VS Sunday: Valentine|Bi-Nb|Mark|Madness (Sunday Cover)
+VS Tabi: My Battle|Last Chance|Song #3
+VS Tord: Norway|Tordbot
+VS Tord Red Fury: Aerodynoskix (Tord Cover)|Aftermath|Crusade|Enemy|Final Faceoff|Foe|Friendamy|Grenade|Leader|Lollipops|Necromancy|Norway|Paradox|Ruined|Shot Memory|Sliter|Target|The Army|The End|Tordbot|Warface|Yawron
+VS Tree: Trunk|Warning|Revolution|Quack|Goosh|Synergy|Prom
+VS Tricky: Clowned Out: Assault|Expurgation|Hellclown|Improbable Outset|Madness|Tiky
+VS UniqueGeese: Ascend|B-Sides Fresh|Cooked|Epic|Flightless|Flock|Flock BETADCIU|GeeseTune|Homage|Little Bird|Mason Moment|Monochrome (UniqueGeese)|Neobattle
+VS Vamp: Vamp|Vamp (Pico Mix)|Vamp (Wrecked)|Violent|Violent (Pico Mix)|Violent (Wrecked)|Vivacious|Vivacious (Pico Mix)|Vivacious (Wrecked)
+VS Whitty: Definitive Edition: Lo-Fight|Overhead|Ballistic|Underground|Low-Rise|Faucet|Lo-Fight (HQ)|Overhead (HQ)|Ballistic (HQ)|Underground (HQ)|Low-Rise (HQ)|Ballistic (Beta Mix)|Ballistic (Remix)
+VS Zardy: Foolhardy|Bushwhack
+VS. Matt: wiik100: Banger|Banger (Classic)|Banger (st4r Mix)|Edgy (Classic)|Mat|Mat (Classic)|Sabre|Slices
+Wednesday's Disloyalty: Accelerant|Battered|Carnival in Toyland|Clubhouse|Corpse|Cravings|Dejection|Hellhole|Hunger Pangs|Last Day|Needle Mouse|Phantasm|Spring March|Sunsets|Unknown Defeat|Unknown Suffering|Untold Loneliness|Versiculus Iratus|Vesania|Wistfulness
+Week's End Witchcraft: Ipomoea|Silent Garden|Chromablitz
+Whitty: Lo-Fight|Overhead|Ballistic|Ballistic (Remastered)|Ballistic (RetroSpecter Remix)
+Whitty and Carol's Night Out: Whitroll|Perfume|Heartbass
+Wii Funkin' Corruption: REBORN: Alarmiing|Aniihilation|Ballin' (Corruption Mix)|Calamiity|Catalyst|Deciimation|Epilepsii|Eterniity|Final Timeout|Genesis|Hatarii|Hatarii Vip|Haxchi|Hohohomebrew|Homebrew|Hotwiire|Katana|Last Resort|Matt Bounce (Corruption Mix)|Nostalgia|Ones (Corruption Mix)|Overkiill|Paradox|Purgatorii|Rapture|Reborn|Reliic|Terminus|Thriiman|Tiramisu|Unbound|Wretched|Yabuse|Your Personal Hell (Corruption Mix)
+Wii Funkin' Resort: Acoustic|Advantage|Beefed Up|Blacklight|Boxing Match (Resort Mix)|D3FECT|Daito|Decked|Doodle|Empty Fade|Everlyst|Fault Line|Final Fist|Footwork|GameBoy|GBA|Genz|Get Real|Glove Check|Goat|Gr00ve|Haymaker|Intensity|Kendo|Left Hook (Resort Mix)|Light It Up (Resort Mix)|Mobility|Ones|Ones (Legacy)|Overtime|Parasitic|Prizefight|Proto|Resort|Ringside|Ruckus (Resort Mix)|Skilled|Sporting (Resort Mix)|Sword Up|Target Practice (Resort Mix)|Tommy|True Edge|Twos
+Wii Funkin' Wiik 4 (Fanmade): Dodging|Engarde|Showdown|Warmup
+Yoylecake Central: Ah-A-Ah|Arachnid|Batter|Beefy Die|Blocked Off|Bowling With Explosions|Bug Intolerance|Deeky Boogy Doog|Disturbing Footage|Equations|Evil Look|Existent|Fatslob|Large BBQ|Lunacy|Luxury|Melody|Newbie Alliance|Pixelated Pipe|Pluswified|Puppetry|Replay|Robotic Acceptance|Self Titled|Shooting|Stupid Murder|Teapot|Veganism|Yeah I Know|Yoyleberries|Zeeky Boogy Doog
+"""
+FUNKY_SONGS = {}  # song: the mods that have it
+for _line in FUNKY_LIST.splitlines():
+    _mod, _songs = _line.rsplit(": ", 1)
+    for _song in _songs.split("|"):
+        FUNKY_SONGS.setdefault(_song, []).append(_mod)
 BUILT_IN = (FISCH, GPO, FRUIT, FUNKY)  # games with their own page instead of typed steps
 
 
@@ -2122,37 +2359,56 @@ class FunkyMacro:
         return False
 
     @staticmethod
-    def search_words(name):
-        """What to type in the game's search: the longest part without symbols, which keyboards differ on."""
-        return max(re.split(r"[^a-z0-9 ]+", name.lower()), key=lambda part: len(part.strip())).strip()
+    def search_words(name, tries=0):
+        """What to type in the game's search: the name, up to the first character that can't be typed."""
+        name = name.lower().replace("\u2019", "'")
+        if tries >= 2:  # nothing found twice, so leave out an ending like "(Old)"
+            name = name.split(" (")[0]
+        parts = [part.strip() for part in re.split(r"[^a-z0-9 ()'!?&:.,#-]+", name)]
+        return parts[0] if len(parts[0]) >= 3 or len(parts) == 1 else max(parts, key=len)
 
-    def pick_song(self, run, click):
-        """Search for the song in the game and click the first one found."""
-        run.say(f"finding {self.song}")
-        click(0.158, 0.2834)
-        run._sleep(0.4)
-        for _ in range(45):  # empty the search box, starting from its end
-            if not run._active():
-                return
-            key_event("backspace", True)
-            time.sleep(0.006)
-            key_event("backspace", False)
-            time.sleep(0.012)
+    @staticmethod
+    def found_song(area):
+        """The game's list has at least one song, so its first card is there."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 + 0.01 * h, 0.35 * h, w / 2 + 0.1 * h, 0.37 * h)
+        return all(min(view.at(w / 2 + x * h, 0.366 * h)) > 32 for x in (0.02, 0.05, 0.09))
+
+    def pick_song(self, run, click, area):
+        """Search for the song in the game and click the first one found: the best match."""
+        words = self.search_words(self.song, self.searches)
+        run.say(f"finding {self.song}" if self.searches < 2 else f"not found, so trying {words}")
+
+        def press(key, count=1, pause=0.012):
+            for _ in range(count):
+                if run._active():
+                    key_event(key, True)
+                    time.sleep(0.006 if count > 1 else 0.07)
+                    key_event(key, False)
+                    time.sleep(pause)
+        for _ in range(2):  # empty the search box, starting from its end
+            click(0.158, 0.2834)
+            run._sleep(0.4)
+            press("backspace", 45)
         run._sleep(1.5)  # the game lags while it filters songs, and drops letters typed too fast
-        pause = 0.12 + 0.08 * self.searches
+        pause = 0.12 + 0.08 * min(self.searches, 3)
         self.searches += 1
-        for char in self.search_words(self.song):
+        for char in words:
             if not run._active():
                 return
-            key = "space" if char == " " else char
-            key_event(key, True)
-            time.sleep(0.07)
-            key_event(key, False)
-            time.sleep(pause)
-        key_event("enter", True)  # leaves the search box, or the next click would only do that
-        time.sleep(0.07)
-        key_event("enter", False)
+            if char.isalnum() or char == " ":
+                press("space" if char == " " else char, pause=pause)
+            else:
+                tap_char(char)
+                run._sleep(0.5)  # the game changes symbols, which leaves the cursor in the wrong place
+                click(0.158, 0.2834)
+                run._sleep(0.3)
+        press("enter")  # leaves the search box, or the next click would only do that
         run._sleep(2)
+        if not self.found_song(area):
+            if self.searches >= 4:
+                raise RuntimeError(f"can't find the song {self.song} in the game")
+            return
         click(-0.0418, 0.345)
         run._sleep(1.5)
         self.picked = True
@@ -2192,7 +2448,7 @@ class FunkyMacro:
             if played:
                 return True
         if button in ("choose", "solo") and not self.picked:
-            self.pick_song(run, click)
+            self.pick_song(run, click, area)
         elif button == "choose":
             run.say("choosing the difficulty")
             place = max(0, self.level - self.tries)  # the song may have fewer of them
@@ -2979,7 +3235,9 @@ class App(tk.Tk):
 
     def fill_chooser(self):
         words = self.search.get().lower().split()
-        found = [item for item in self.chooser_items if all(word in item[0].lower() for word in words)]
+        # A third part of an item is more text to search in, such as a song's mods.
+        found = [item[:2] for item in self.chooser_items
+                 if all(word in " ".join((item[0], *item[2:])).lower() for word in words)]
         typed = " ".join(self.search.get().split())
         if self.chooser_free and typed and typed.lower() not in [name.lower() for name, _ in found]:
             found.append((typed, "Search in the game"))
@@ -2987,7 +3245,7 @@ class App(tk.Tk):
         for index, (name, detail) in enumerate(found):
             self.choices.insert("", "end", iid=str(index), text=name, values=(detail,),
                                 tags=("current",) if name == self.chooser_current else ())
-        self.chooser_note["text"] = ("Type any song name from the game." if self.chooser_free else
+        self.chooser_note["text"] = ("Type a song or a mod to search." if self.chooser_free else
                                      f"{len(found)} shown. Type above to search." if found
                                      else "No match. Clear the search and pick \"Other\" if it's missing.")
 
@@ -3077,7 +3335,8 @@ class App(tk.Tk):
             self.open_chooser("Choose the difficulty", [(name, "") for name in FUNKY_LEVELS], self.funky[key], done)
             return
         items = [(ANY_SONG, ""), *((song, "Yours") for song in self.funky["recent"].split("|") if song),
-                 *FUNKY_SONGS.items()]
+                 *((song, mods[0] + (f" +{len(mods) - 1}" if mods[1:] else ""), " ".join(mods))
+                   for song, mods in FUNKY_SONGS.items())]
         self.open_chooser("Choose a song", items, self.funky[key], done, free=True)
 
     def fruit_settings(self):
