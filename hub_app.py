@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 36
+VERSION = 37
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1505,8 +1505,9 @@ Yoylecake Central: Ah-A-Ah|Arachnid|Batter|Beefy Die|Blocked Off|Bowling With Ex
 """
 FUNKY_SONGS = {}  # song: the mods that have it
 for _line in FUNKY_LIST.splitlines():
-    _mod, _songs = _line.rsplit(": ", 1)
-    for _song in _songs.split("|"):
+    _first, *_songs = _line.split("|")
+    _mod, _first = _first.rsplit(": ", 1)  # some mods and songs have ": " in their name
+    for _song in (_first, *_songs):
         FUNKY_SONGS.setdefault(_song, []).append(_mod)
 BUILT_IN = (FISCH, GPO, FRUIT, FUNKY)  # games with their own page instead of typed steps
 
