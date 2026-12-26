@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 43
+VERSION = 44
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1584,7 +1584,7 @@ class FruitMacro:
         self.misses = {}
         self.switch = settings.get("switch") == "yes"
         self.checked = None  # when the stored fruits were last looked through
-        self.topped = False  # the equipped fruit reached its highest level
+        self.slot, self.full = None, set()  # the slot in use, and slots that reached the highest level
         self.switched, self.next_respawn = 0, 0
         self.finished = False  # every fruit is at the highest level
         self.at_top, self.next_level = 0, 0  # times in a row the level read as the highest
@@ -1633,7 +1633,28 @@ class FruitMacro:
         step = 1 / view.scale
         wide, high = int((right - left) / step), int((bottom - top) / step)
         light = [[min(view.at(left + x * step, top + y * step)) for x in range(wide)] for y in range(high)]
-        for limit in (180, 150, 200, 215):  # neighbouring digits can touch
+
+        def match(start, end, upper, tall, limit, most=3):
+            """(how badly it fits, the digits) for one shape. Cuts it up where digits touch."""
+            while start < end and not any(line[start] > limit for line in light):
+                start += 1
+            size, best = end - start, None
+            if 0.25 * tall < size <= 1.15 * tall:
+                cells = [sum(light[int(upper + tall * (row + (b + 0.5) / 4) / 8)][
+                    int(start + size * (column + (a + 0.5) / 4) / 6)] > limit
+                    for a in range(4) for b in range(4)) * 9 / 16 for row in range(8) for column in range(6)]
+                scores = sorted((sum(abs(cell - int(want)) for cell, want in zip(cells, shape)) / 48, digit)
+                                for digit, shape in cls.DIGITS.items() if (digit == "1") == (size < 0.62 * tall))
+                if scores[0][0] <= 1.9 and (len(scores) == 1 or scores[1][0] - scores[0][0] >= 0.35):
+                    best = scores[0]
+            if size > 1.15 * tall and most > 1:
+                for cut in range(int(end - 1.15 * tall), int(end - 0.3 * tall)):
+                    last = match(cut, end, upper, tall, limit, 1)
+                    first = last and match(start, cut, upper, tall, limit, most - 1)
+                    if first and (best is None or max(first[0], last[0]) < best[0]):
+                        best = max(first[0], last[0]), first[1] + last[1]
+            return best
+        for limit in (200, 180, 215, 150):
             shapes, start = [], None
             for x in range(wide + 1):
                 filled = x < wide and any(line[x] > limit for line in light)
@@ -1647,23 +1668,15 @@ class FruitMacro:
             number, after = "", None
             for start, end, upper, lower in reversed(shapes):
                 tall = lower - upper
-                if after is not None and after - start - (end - start) > 0.28 * tall:
+                if after is not None and after - end > 0.42 * tall:
                     break  # the space before the word
-                if end - start > 1.15 * tall:
+                digits = match(start, end, upper, tall, limit)
+                if not digits:
                     number = ""
                     break
-                cells = [sum(light[int(upper + tall * (row + (b + 0.5) / 4) / 8)][
-                    int(start + (end - start) * (column + (a + 0.5) / 4) / 6)] > limit
-                    for a in range(4) for b in range(4)) * 9 / 16 for row in range(8) for column in range(6)]
-                scores = sorted((sum(abs(cell - int(want)) for cell, want in zip(cells, shape)) / 48, digit)
-                                for digit, shape in cls.DIGITS.items()
-                                if (digit == "1") == ((end - start) < 0.62 * tall))
-                if scores[0][0] > 1.9 or (len(scores) > 1 and scores[1][0] - scores[0][0] < 0.35):
-                    number = ""
-                    break
-                number, after = scores[0][1] + number, start
+                number, after = digits[1] + number, start
             if number and len(number) <= 3:
-                return int(number)
+                return int(number) if number[0] != "0" and int(number) <= cls.MAX_LEVEL else None
         return None
 
     @classmethod
@@ -1895,7 +1908,7 @@ class FruitMacro:
         self.tap("enter")
         self.playing = False  # not a real death
         self.checked = None
-        self.topped = True
+        self.full.add(self.slot)
         self.next_respawn = time.monotonic() + 3600  # in case it was wrong about the level
         run._sleep(6)
 
@@ -1940,7 +1953,6 @@ class FruitMacro:
             click(-0.016, 0.711)
             run._sleep(1.2)
             now = self.settle(run, area)
-        unclear = False
         for slot in range(1, 21):  # the first slot that isn't at the highest level
             if now and now[0] is None:  # look again, the fruit's glow can cover the level
                 run._sleep(1)
@@ -1948,25 +1960,25 @@ class FruitMacro:
             if not now or not run._active():
                 return
             level, equipped, _, more = now
-            if equipped and level is None and not self.topped or level is not None and level < self.MAX_LEVEL:
-                self.finished = False
+            # If it can't read the level here, it uses the fruit and reads the level in the game.
+            if slot not in self.full if level is None else level < self.MAX_LEVEL:
+                self.finished, self.slot = False, slot
                 if equipped:  # its turn, and it's already in use
                     run.say(f"keeping slot {slot}, level {level or 'unclear'}")
                     return
-                run.say(f"switching to slot {slot}, level {level}")
+                run.say(f"switching to slot {slot}, level {level or 'unclear'}")
                 click(0.157, 0.711)
                 run._sleep(2)
                 now = self.settle(run, area)
                 if now and now[1]:
-                    self.switched, self.next_respawn, self.topped = self.switched + 1, 0, False
+                    self.switched, self.next_respawn = self.switched + 1, 0
                 return
-            unclear = unclear or level is None
             if not more:
                 break
             click(0.340, 0.711)
             run._sleep(1.2)
             now = self.settle(run, area)
-        self.finished = not unclear
+        self.finished = True
 
     def cycle(self, run):
         """One step. True if a move was used."""
