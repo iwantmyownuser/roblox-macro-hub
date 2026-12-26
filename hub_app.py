@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 18
+VERSION = 19
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1290,6 +1290,29 @@ class FruitMacro:
         "8": "168861698895795597399993697795992298697796168761",
         "9": "168740798895993398896799289899111697387993478620"}
 
+    # The same for the thin digits in the top left corner, 8 wide and 12 high.
+    LEVEL_DIGITS = {
+        "0": "027997201830038155000055730000278100001891000009"
+             "910000099100001982000027550000462830038202799720",
+        "1": "000014770036968948841089220000890000008900000089"
+             "000000890000008900000089000000890000008900000078",
+        "2": "578997303211149200000065000000550000008400000570"
+             "000048100004810000481000048100004811111188888888",
+        "3": "478998402210028300000056000000560000028203777930"
+             "012224830000004800000019000000383210028567899850",
+        "4": "000620000028000000550000008100000370011007300450"
+             "190004505500045085444674555557750000045000000440",
+        "5": "477777735533333163000000630000007223430078755782"
+             "210000570000002900000029000000472100039367889730",
+        "6": "005899830762111147000000730000008213320098755781"
+             "920000568200001973000019460000381841028401699730",
+        "7": "888888882222223900000056000001920000056000001920"
+             "000066000001920000056000001920000056000000820000",
+        "8": "037997403831138474000037730000374700007404866840"
+             "184225827400003791000019920000285820027504899840",
+        "9": "027996102841158074000074920000479200002865000029"
+             "187568890034312900000037000000651100158138998610"}
+
     def __init__(self, settings):
         self.moves = [int(key) for key in dict.fromkeys(re.sub(r"[\s,]", "", settings["moves"]))
                       if key in "123456789"]
@@ -1303,6 +1326,7 @@ class FruitMacro:
         self.checked = None  # when the stored fruits were last looked through
         self.switched, self.next_respawn = 0, 0
         self.finished = False  # every fruit is at the highest level
+        self.at_top, self.next_level = 0, 0  # times in a row the level read as the highest
         self.exp, self.same = None, 0  # EXP text, and moves used since it last changed
         self.lost = None  # since when it's been somewhere unknown after the fruit menu
 
@@ -1396,6 +1420,46 @@ class FruitMacro:
             return None
         level = cls.read_number(view, middle + 0.2 * h, 0.654 * h, middle + 0.332 * h, 0.682 * h)
         return level, white(0.098, 0.115) > 0.08, white(-0.03, -0.005) > 0.05, white(0.325, 0.35) > 0.05
+
+    @classmethod
+    def level(cls, area):
+        """Your fruit's level from the top left corner, or None if it isn't clear."""
+        _, _, w, h = area
+        view = Picture(area, 0.046 * h, 0.074 * h, 0.114 * h, 0.112 * h)
+        data, row = view.data, view.row
+        # Grey only: Roblox's own white statistics text can overlap the first digit.
+        light = [[104 < min(data[y * row + x * 4:y * row + x * 4 + 3]) < 190 for x in range(view.width)]
+                 for y in range(view.height)]
+        shapes, start = [], None
+        for x in range(view.width + 1):
+            filled = x < view.width and any(line[x] for line in light)
+            if filled and start is None:
+                start = x
+            elif not filled and start is not None:
+                rows = [y for y in range(view.height) if any(light[y][start:x])]
+                if rows[-1] - rows[0] > 0.5 * view.height:
+                    shapes.append([start, x, rows[0], rows[-1] + 1])
+                start = None
+        if not 1 <= len(shapes) <= 3:
+            return None
+        upper, lower = shapes[-1][2:]
+        tall, number = lower - upper, ""
+        for start, end, top, bottom in reversed(shapes):
+            if len(number) == 2:
+                start = max(start, end - round(0.6 * tall))  # leave out what sticks to the first digit
+            elif abs(top - upper) > 0.12 * tall or abs(bottom - lower) > 0.12 * tall:
+                return None
+            wide = end - start
+            cells = [sum(light[min(view.height - 1, int(upper + tall * (line + (b + 0.5) / 4) / 12))][
+                int(start + wide * (column + (a + 0.5) / 4) / 8)]
+                for a in range(4) for b in range(4)) * 9 / 16 for line in range(12) for column in range(8)]
+            scores = sorted((sum(abs(cell - int(want)) for cell, want in zip(cells, shape)) / 96, digit)
+                            for digit, shape in cls.LEVEL_DIGITS.items()
+                            if (digit == "1") == (wide < 0.4 * tall))
+            if scores[0][0] > 3 or (len(scores) > 1 and scores[1][0] - scores[0][0] < 0.25):
+                return None
+            number = scores[0][1] + number
+        return int(number)
 
     @staticmethod
     def exp_text(area):
@@ -1515,8 +1579,20 @@ class FruitMacro:
         finally:
             key_event("w", False)
 
+    def check_level(self, area):
+        """Read the level in the top left corner, about once a second."""
+        now = time.monotonic()
+        if now < self.next_level:
+            return
+        self.next_level = now + 1
+        level = self.level(area)
+        if level == self.MAX_LEVEL:
+            self.at_top += 1
+        elif level:
+            self.at_top = self.same = 0
+
     def count_exp(self, area):
-        """Notice when moves stop giving EXP, which happens at the highest level."""
+        """Notice when moves stop giving EXP. Backup for when the level is covered or unclear."""
         now = self.exp_text(area)
         lit = sum(now)
         if not lit:
@@ -1536,7 +1612,7 @@ class FruitMacro:
             if self.in_combat(area):
                 calm = time.monotonic()
             if time.monotonic() - give_up > 180:
-                self.same = 0  # try again later
+                self.same = self.at_top = 0  # try again later
                 return
             run._sleep(0.3)
         if not run._active():
@@ -1552,7 +1628,7 @@ class FruitMacro:
             view.at(w / 2 + x * h, y * h) for x, y in ((-0.216, 0.44), (-0.18, 0.43), (-0.147, 0.461))))
         if not asked or not run._active():  # not the question it expected, so close the menu
             self.tap("esc")
-            self.same = 0
+            self.same = self.at_top = 0
             run._sleep(1)
             return
         self.tap("enter")
@@ -1578,7 +1654,7 @@ class FruitMacro:
         run.say("checking your fruits")
         x, y, w, h = area
         self.checked, self.lost = time.monotonic(), time.monotonic()
-        self.exp, self.same = None, 0
+        self.exp, self.same, self.at_top = None, 0, 0
 
         def click(across, down):  # from the middle of the picture
             if run._active():
@@ -1644,7 +1720,8 @@ class FruitMacro:
         if not bar:
             return self.lobby(run, area)
         self.playing, self.lost = True, None
-        if self.switch and self.same >= 10 and not self.finished and \
+        self.check_level(area)
+        if self.switch and (self.at_top >= 4 or self.same >= 10) and not self.finished and \
                 time.monotonic() > self.next_respawn:
             self.respawn(run, area)
             return False
