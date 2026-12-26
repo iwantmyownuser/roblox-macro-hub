@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 15
+VERSION = 16
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1248,7 +1248,7 @@ class GpoMacro:
 
 # ----------------------------------------------------- Fruit Battlegrounds
 FRUIT = "Fruit Battlegrounds"
-FRUIT_DEFAULTS = {"moves": "1234"}
+FRUIT_DEFAULTS = {"moves": "1234", "switch": "yes"}
 BUILT_IN = (FISCH, GPO, FRUIT)  # games with their own page instead of typed steps
 
 
@@ -1276,6 +1276,19 @@ class FruitMacro:
     """Press Play in the lobby, walk out of the safe zone, use every move that's ready. Repeat."""
     unit = "moves used"
     AIM = (0.583, 0.43)  # where moves are aimed. In the lobby there's no button here.
+    MAX_LEVEL = 250
+    # The game's digits, 6 wide and 8 high, 9 = fully white. For reading levels.
+    DIGITS = {
+        "0": "048730599993996896992497992497894696499993047730",
+        "1": "799999699999007999007999007999007999006999004999",
+        "2": "268761899995362697001796016982179920699998799998",
+        "3": "679884899994007971039971029996110697798994689850",
+        "4": "007940029810079300198340797894999999444895000790",
+        "5": "499994499994496210599993477897220598899995578741",
+        "6": "026874299993697231898972898797694398398796037751",
+        "7": "777787798996760893001981004960007930029700038300",
+        "8": "168861698895795597399993697795992298697796168761",
+        "9": "168740798895993398896799289899111697387993478620"}
 
     def __init__(self, settings):
         self.moves = [int(key) for key in dict.fromkeys(re.sub(r"[\s,]", "", settings["moves"]))
@@ -1286,11 +1299,23 @@ class FruitMacro:
         self.turn = 0  # which move to try next
         self.rest = {}  # move -> don't try before this time
         self.misses = {}
+        self.switch = settings.get("switch") == "yes"
+        self.checked = None  # when the stored fruits were last looked through
+        self.switched, self.next_respawn = 0, 0
+        self.finished = False  # every fruit is at the highest level
+        self.exp, self.same = None, 0  # EXP text, and moves used since it last changed
+        self.lost = None  # since when it's been somewhere unknown after the fruit menu
 
     # ---- looking
-    @staticmethod
-    def play_button(area):
+    @classmethod
+    def play_button(cls, area):
         """Middle of the lobby's Play button, or None. Never any other button."""
+        found = cls.menu(area)
+        return found and found[0]
+
+    @staticmethod
+    def menu(area):
+        """The lobby's Play and Spin Fruit buttons, or None."""
         _, _, w, h = area
         view = Picture(area, w / 2 - 0.13 * h, 0.4 * h, w / 2 + 0.13 * h, h)
         for beside in (0.095, 0.075, 0.055):  # buttons can be smaller in other window shapes
@@ -1314,8 +1339,82 @@ class FruitMacro:
                 bright = [x for x in range(int(w / 2 - beside * h), int(w / 2 + beside * h))
                           if any(min(view.at(x, middle + up * gap)) > 180 for up in (-0.08, -0.04, 0, 0.04, 0.08))]
                 if bright and 0.5 < (bright[-1] - bright[0]) / gap < 1.2 and middle == middles[0]:
-                    return w / 2, middle
+                    return (w / 2, middle), (w / 2, middles[1])
         return None
+
+    @classmethod
+    def read_number(cls, view, left, top, right, bottom):
+        """The white number at the right end of a line of text, or None if it isn't clear."""
+        step = 1 / view.scale
+        wide, high = int((right - left) / step), int((bottom - top) / step)
+        light = [[min(view.at(left + x * step, top + y * step)) for x in range(wide)] for y in range(high)]
+        for limit in (180, 150, 200, 215):  # neighbouring digits can touch
+            shapes, start = [], None
+            for x in range(wide + 1):
+                filled = x < wide and any(line[x] > limit for line in light)
+                if filled and start is None:
+                    start = x
+                elif not filled and start is not None:
+                    rows = [y for y in range(high) if max(light[y][start:x]) > limit]
+                    if rows[-1] - rows[0] > 0.4 * high:
+                        shapes.append((start, x, rows[0], rows[-1] + 1))
+                    start = None
+            number, after = "", None
+            for start, end, upper, lower in reversed(shapes):
+                tall = lower - upper
+                if after is not None and after - start - (end - start) > 0.28 * tall:
+                    break  # the space before the word
+                if end - start > 1.15 * tall:
+                    number = ""
+                    break
+                cells = [sum(light[int(upper + tall * (row + (b + 0.5) / 4) / 8)][
+                    int(start + (end - start) * (column + (a + 0.5) / 4) / 6)] > limit
+                    for a in range(4) for b in range(4)) * 9 / 16 for row in range(8) for column in range(6)]
+                scores = sorted((sum(abs(cell - int(want)) for cell, want in zip(cells, shape)) / 48, digit)
+                                for digit, shape in cls.DIGITS.items()
+                                if (digit == "1") == ((end - start) < 0.62 * tall))
+                if scores[0][0] > 1.9 or (len(scores) > 1 and scores[1][0] - scores[0][0] < 0.35):
+                    number = ""
+                    break
+                number, after = scores[0][1] + number, start
+            if number and len(number) <= 3:
+                return int(number)
+        return None
+
+    @classmethod
+    def shelf(cls, area):
+        """The stored fruit being shown: (level, equipped, is there one before, one after), or None."""
+        _, _, w, h = area
+        middle = w / 2
+        view = Picture(area, middle - 0.1 * h, 0.62 * h, middle + 0.42 * h, 0.75 * h)
+
+        def white(left, right, upper=0.695, lower=0.725):
+            spots = [min(view.at(middle + (left + (right - left) * x / 30) * h, (upper + (lower - upper) * y / 12) * h))
+                     for x in range(30) for y in range(12)]
+            return sum(light > 190 for light in spots) / len(spots)
+        if not 0.15 < white(0.121, 0.193) < 0.8 or not 0.1 < white(-0.065, 0.10, 0.625, 0.65) < 0.8:  # Equip, Spin Chance
+            return None
+        level = cls.read_number(view, middle + 0.2 * h, 0.654 * h, middle + 0.332 * h, 0.682 * h)
+        return level, white(0.098, 0.115) > 0.08, white(-0.03, -0.005) > 0.05, white(0.325, 0.35) > 0.05
+
+    @staticmethod
+    def exp_text(area):
+        """The shape of the EXP percentage under your level."""
+        _, _, w, h = area
+        view = Picture(area, 0.045 * h, 0.112 * h, 0.116 * h, 0.132 * h)
+        step = 1 / view.scale
+        return [min(view.at(view.left + x * step, view.top + y * step)) > 185
+                for y in range(int(0.02 * h / step)) for x in range(int(0.07 * h / step))]
+
+    @staticmethod
+    def in_combat(area):
+        """The white IN COMBAT text with its black outline is showing."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 - 0.09 * h, 0.79 * h, w / 2 + 0.09 * h, 0.825 * h)
+        spots = [view.at(view.left + x, view.top + y) for x in range(0, int(0.18 * h), 2)
+                 for y in range(0, int(0.035 * h), 2)]
+        return (sum(min(spot) > 200 for spot in spots) > 0.01 * len(spots)
+                and sum(max(spot) < 40 for spot in spots) > 0.02 * len(spots))
 
     @staticmethod
     def in_safe_zone(area):
@@ -1416,6 +1515,121 @@ class FruitMacro:
         finally:
             key_event("w", False)
 
+    def count_exp(self, area):
+        """Notice when moves stop giving EXP, which happens at the highest level."""
+        now = self.exp_text(area)
+        lit = sum(now)
+        if not lit:
+            return
+        if self.exp and sum(a != b for a, b in zip(now, self.exp)) < 0.35 * lit:
+            self.same += 1
+        else:
+            self.exp, self.same = now, 0
+
+    def respawn(self, run, area):
+        """Back to the lobby to change fruit. Waits until you're out of combat, which saves bounty."""
+        run.say("highest level, waiting until you're out of combat")
+        calm = give_up = time.monotonic()
+        while run._active() and time.monotonic() - calm < 6:
+            if not self.bar(area):
+                return  # already died
+            if self.in_combat(area):
+                calm = time.monotonic()
+            if time.monotonic() - give_up > 180:
+                self.same = 0  # try again later
+                return
+            run._sleep(0.3)
+        if not run._active():
+            return
+        run.say("respawning to change fruit")
+        self.tap("esc")
+        run._sleep(1)
+        self.tap("r")
+        run._sleep(1)
+        _, _, w, h = area
+        view = Picture(area, w / 2 - 0.25 * h, 0.4 * h, w / 2, 0.5 * h)
+        asked = all(20 <= r < 60 and 80 < b < 170 and b > g + 40 for r, g, b in (
+            view.at(w / 2 + x * h, y * h) for x, y in ((-0.216, 0.44), (-0.18, 0.43), (-0.147, 0.461))))
+        if not asked or not run._active():  # not the question it expected, so close the menu
+            self.tap("esc")
+            self.same = 0
+            run._sleep(1)
+            return
+        self.tap("enter")
+        self.playing = False  # not a real death
+        self.checked = None
+        self.next_respawn = time.monotonic() + 3600  # in case it was wrong about the level
+        run._sleep(6)
+
+    def settle(self, run, area):
+        """The fruit on the shelf, once two looks agree."""
+        before = None
+        for _ in range(12):
+            run._sleep(0.3)
+            now = self.shelf(area)
+            if now and now == before:
+                return now
+            before = now
+        return None
+
+    def change_fruit(self, run, area, spin_menu):
+        """Look through the stored fruits. If yours is at the highest level, equip another one.
+        Only uses the shelf. The chest that spins is on the other side of the room."""
+        run.say("checking your fruits")
+        x, y, w, h = area
+        self.checked, self.lost = time.monotonic(), time.monotonic()
+        self.exp, self.same = None, 0
+
+        def click(across, down):  # from the middle of the picture
+            if run._active():
+                click_at(x + round(w / 2 + across * h), y + round(down * h))
+        click_at(x + round(spin_menu[0]), y + round(spin_menu[1]))
+        run._sleep(9)
+        for _ in range(3):
+            if self.menu(area) or not run._active():
+                return
+            click(-0.16, 0.466)  # the shelf
+            now = self.settle(run, area)
+            if now:
+                break
+        else:
+            return
+        for _ in range(20):
+            if not now or not now[2]:
+                break
+            click(-0.016, 0.711)
+            run._sleep(1.2)
+            now = self.settle(run, area)
+        fruits = []
+        while now and run._active():
+            fruits.append(now)
+            if not now[3] or len(fruits) >= 20:
+                break
+            click(0.340, 0.711)
+            run._sleep(1.2)
+            now = self.settle(run, area)
+        if not now or not run._active():
+            return
+        mine = next((fruit[0] for fruit in fruits if fruit[1]), None)
+        others = [(fruit[0], place) for place, fruit in enumerate(fruits)
+                  if not fruit[1] and fruit[0] is not None and fruit[0] < self.MAX_LEVEL]
+        top = mine is not None and mine >= self.MAX_LEVEL
+        self.finished = top and not others
+        if not top or not others:
+            return
+        level, place = max(others)
+        run.say(f"switching to a level {level} fruit")
+        for _ in range(len(fruits) - 1 - place):
+            click(-0.016, 0.711)
+            run._sleep(1.2)
+        now = self.settle(run, area)
+        if now and now[0] == level and not now[1]:
+            click(0.157, 0.711)
+            run._sleep(2)
+            now = self.settle(run, area)
+            if now and now[1]:
+                self.switched, self.next_respawn = self.switched + 1, 0
+
     def cycle(self, run):
         """One step. True if a move was used."""
         area = roblox_area()
@@ -1425,7 +1639,11 @@ class FruitMacro:
         bar = self.bar(area)
         if not bar:
             return self.lobby(run, area)
-        self.playing = True
+        self.playing, self.lost = True, None
+        if self.switch and self.same >= 10 and not self.finished and \
+                time.monotonic() > self.next_respawn:
+            self.respawn(run, area)
+            return False
         if self.in_safe_zone(area):
             self.walk_out(run, area)
             return False
@@ -1444,6 +1662,10 @@ class FruitMacro:
     def lobby(self, run, area):
         button = self.play_button(area)
         if not button:
+            if self.lost and time.monotonic() - self.lost > 4:  # leave the fruit menu
+                run.say("going back to the lobby")
+                click_at(area[0] + round(0.0708 * area[3]), area[1] + round(0.0585 * area[3]))
+                self.lost = time.monotonic() + 3
             run.say("waiting for the game")
             run._sleep(0.4)
             return False
@@ -1455,6 +1677,12 @@ class FruitMacro:
             self.deaths += 1
             self.playing = False
         self.rest, self.misses = {}, {}
+        self.lost = None
+        if self.switch and (not self.checked or time.monotonic() - self.checked > 1800):
+            found = self.menu(area)
+            if found:
+                self.change_fruit(run, area, found[1])
+            return False
         run.say(f"clicking Play, died {self.deaths}x")
         click_at(area[0] + round(again[0]), area[1] + round(again[1]))
         run._sleep(4)
@@ -1479,6 +1707,7 @@ class FruitMacro:
             bar = self.bar(area)
             if bar and move <= len(bar) and bar[move - 1][0]:
                 self.misses[move] = 0
+                self.count_exp(area)
                 return True
             if not bar and self.play_button(area):
                 return False
@@ -1958,7 +2187,7 @@ class App(tk.Tk):
             with open(SAVE_FILE, "w", encoding="utf-8") as file:
                 json.dump({"games": self.games, "links": self.links,
                            "fisch": self.fisch_settings(), "gpo": self.gpo_settings(),
-                           "fruit": {"moves": self.fruit_moves.get()},
+                           "fruit": self.fruit_settings(),
                            "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
@@ -2272,6 +2501,9 @@ class App(tk.Tk):
         {FISCH: self.fisch_panel, GPO: self.gpo_panel, FRUIT: self.fruit_panel}.get(
             self.current, self.steps_panel).pack(fill="both", expand=True)
 
+    def fruit_settings(self):
+        return {"moves": self.fruit_moves.get(), "switch": self.fruit_switch.get()}
+
     def build_fruit(self, parent):
         self.fruit_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
         panel.columnconfigure(1, weight=1)
@@ -2279,15 +2511,20 @@ class App(tk.Tk):
         ttk.Label(panel, text="Moves to use", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 14))
         self.fruit_entry = ttk.Entry(panel, width=10, justify="center", textvariable=self.fruit_moves)
         self.fruit_entry.grid(row=0, column=1, sticky="w", pady=3)
+        self.fruit_switch = tk.StringVar(value=self.fruit["switch"])
+        ttk.Checkbutton(panel, text="Switch fruit at level 300", variable=self.fruit_switch,
+                        onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
+                            row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
             "Works with any fruit. It reads each move's cooldown from the screen.\n\n"
             "\u2022  Clicks Play in the lobby\n"
             "\u2022  Walks out of the safe zone\n"
             "\u2022  Uses every move that's ready\n"
-            "\u2022  Clicks Play again when you die\n\n"
+            "\u2022  Clicks Play again when you die\n"
+            "\u2022  At level 300, respawns once and equips your highest fruit below 300\n\n"
             "Type the numbers of the moves you want. Leave out moves you haven't unlocked, or that "
             "carry you far away. Your moves can hit other players, and dying in a fight costs "
-            "bounty, so a private server is safest.")).grid(row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
+            "bounty, so a private server is safest.")).grid(row=2, column=0, columnspan=2, sticky="w", pady=(14, 0))
 
     def build_gpo(self, parent):
         self.gpo_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
@@ -2447,7 +2684,7 @@ class App(tk.Tk):
             if self.current == GPO:
                 job = GpoMacro(self.gpo_settings())
             elif self.current == FRUIT:
-                job = FruitMacro({"moves": self.fruit_moves.get()})
+                job = FruitMacro(self.fruit_settings())
             elif self.current == FISCH:
                 job = FischMacro(self.fisch_settings())
             else:
