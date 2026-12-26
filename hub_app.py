@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 29
+VERSION = 30
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2132,7 +2132,10 @@ class FunkyMacro:
             time.sleep(0.07)
             key_event(key, False)
             time.sleep(pause)
-        run._sleep(2.5)
+        key_event("enter", True)  # leaves the search box, or the next click would only do that
+        time.sleep(0.07)
+        key_event("enter", False)
+        run._sleep(2)
         click(-0.0418, 0.345)
         run._sleep(1.5)
         self.picked = True
