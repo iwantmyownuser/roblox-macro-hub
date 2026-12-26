@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 21
+VERSION = 22
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1249,7 +1249,9 @@ class GpoMacro:
 # ----------------------------------------------------- Fruit Battlegrounds
 FRUIT = "Fruit Battlegrounds"
 FRUIT_DEFAULTS = {"moves": "1234", "switch": "yes"}
-BUILT_IN = (FISCH, GPO, FRUIT)  # games with their own page instead of typed steps
+FUNKY = "Funky Friday"
+FUNKY_DEFAULTS = {"early": "25"}
+BUILT_IN = (FISCH, GPO, FRUIT, FUNKY)  # games with their own page instead of typed steps
 
 
 class Picture:
@@ -1790,6 +1792,273 @@ class FruitMacro:
         return False
 
 
+class FunkyMacro:
+    """Funky Friday, solo only: presses each arrow when it reaches its target, song after song."""
+    unit = "songs played"
+    KEYS = "aswd"
+    LANES = (-0.0831, -0.0277, 0.0277, 0.0831)  # from the middle, as a part of the height
+    TARGET, SIZE = 0.8398, 0.0215  # height of the targets, and half their size
+    TOP = 0.36
+    # The words "Play Solo", 30 wide and 8 high. Another player nearby changes the button's words.
+    SOLO = ("000000000000000000000000000000000022000000000003200000000000"
+            "000178220020230285312030022000000668430381660274176160274000"
+            "000741610664710016514430514000000500654443500173466464465000"
+            "000000000000000000000000000000000000000000000000000000000000")
+
+    def __init__(self, settings):
+        try:
+            self.early = float(settings["early"]) / 1000
+        except ValueError:
+            raise ValueError("Timing must be a number, like 25.") from None
+        self.speed, self.next_ready = None, 0
+        self.notes = 0
+
+    @classmethod
+    def button(cls, area):
+        """'solo' for the green Play Solo button, 'choose' when a difficulty is needed, else None."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 + 0.2 * h, 0.8 * h, w / 2 + 0.54 * h, 0.86 * h)
+        edges = [view.at(w / 2 + x * h, y * h) for x in (0.222, 0.235, 0.507, 0.52) for y in (0.818, 0.843)]
+        if all(max(e) - min(e) < 12 and 70 < e[0] < 150 for e in edges):
+            return "choose"
+        if not all(g > 180 and 70 < r < 170 and 80 < b < 180 for r, g, b in edges):
+            return None
+        off = 0
+        for line in range(8):
+            for column in range(30):
+                lit = sum(min(view.at(w / 2 + (244 + 150 * (column + (a + 0.5) / 4) / 30) * h / 861,
+                                      (698 + 35 * (line + (b + 0.5) / 4) / 8) * h / 861)) > 200
+                          for a in range(4) for b in range(4))
+                off += abs(lit * 9 / 16 - int(cls.SOLO[line * 30 + column]))
+        return "solo" if off / 240 < 2 else "other"
+
+    @staticmethod
+    def stats_open(area):
+        """The red close button of the stats that show after a song."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 + 0.38 * h, 0.3 * h, w / 2 + 0.44 * h, 0.345 * h)
+        spots = [view.at(w / 2 + (0.4204 + x) * h, (0.324 + y) * h) for x in (-0.0065, 0.0065) for y in (-0.0005, 0)]
+        dark = view.at(w / 2 + 0.392 * h, 0.324 * h)
+        return all(r > 190 and g < 140 and b < 140 for r, g, b in spots) and max(dark) < 70
+
+    def picture(self, area):
+        """The brightness of a thin line down the middle of each lane, and when it was seen."""
+        x, y, w, h = area
+        left, top = w / 2 - 0.09 * h, self.TOP * h
+        now = time.perf_counter()
+        data, wide, high, row = grab(x + round(left), y + round(top), round(0.18 * h), round(0.52 * h))
+        scale = wide / round(0.18 * h)
+        step = max(1, round(scale))
+        lanes = []
+        for lane in self.LANES:
+            spot = int((w / 2 + lane * h - round(left)) * scale) * 4
+            lanes.append([max(three) for three in zip(data[spot::row * step], data[spot + 1::row * step],
+                                                      data[spot + 2::row * step])])
+        return now, lanes, step / scale
+
+    @staticmethod
+    def runs(line, limit):
+        """[start, end) of every stretch brighter than the limit."""
+        found, start = [], None
+        for index, light in enumerate(line):
+            if light > limit:
+                if start is None:
+                    start = index
+            elif start is not None:
+                found.append((start, index))
+                start = None
+        if start is not None:
+            found.append((start, len(line)))
+        return found
+
+    def board(self, area):
+        """The four empty targets of a song."""
+        _, lanes, unit = self.picture(area)
+        h = area[3]
+        for line in lanes:
+            def lit(place):
+                middle = int((place - self.TOP) * h / unit)
+                return max(line[max(0, middle - 5):middle + 6], default=0) > 120
+            inside = int((self.TARGET - self.TOP) * h / unit)
+            if not (lit(self.TARGET - self.SIZE) and lit(self.TARGET + self.SIZE)
+                    and max(line[inside - 6:inside + 6], default=255) < 110):
+                return False
+        return True
+
+    # ---- playing
+    def press(self, stop):
+        """Runs next to the watching, so keys go down at the right moment."""
+        down = [None] * 4  # the note being held in each lane
+        try:
+            while not stop.is_set():
+                now = time.perf_counter() + self.early
+                for lane in range(4):
+                    note = down[lane]
+                    if note and note["up"] is not None and now >= note["up"]:
+                        key_event(self.KEYS[lane], False)
+                        note["done"], down[lane] = True, None
+                    waiting = self.tracks[lane]
+                    for note in waiting:
+                        if note["down"] or note["due"] is None or now < note["due"]:
+                            continue
+                        note["down"] = True
+                        if now - note["due"] > 0.15:
+                            note["done"] = True
+                            continue
+                        if down[lane]:
+                            key_event(self.KEYS[lane], False)
+                            down[lane]["done"] = True
+                            time.sleep(0.004)
+                        key_event(self.KEYS[lane], True)
+                        self.notes += 1
+                        if not note["hold"]:
+                            note["up"] = now + 0.045
+                        down[lane] = note
+                time.sleep(0.001)
+        finally:
+            for key in self.KEYS:
+                key_event(key, False)
+
+    def watch(self, seen, line, lane, unit, h):
+        """Follow every note in a lane, and work out when it reaches the target."""
+        target, half = (self.TARGET - self.TOP) * h / unit, self.SIZE * h / unit
+        tracks = self.tracks[lane]
+        bright, whole = self.runs(line, 195), self.runs(line, 105)
+        guess = self.speed or 1.0 * h / unit
+        free = list(tracks)  # a note can stay visible for a moment after it was pressed
+        for start, end in reversed(bright):
+            middle = start + half
+            if start < 3 or end - start < 1.2 * half or middle > target - 0.4 * half:
+                continue
+            best = None
+            for track in free:
+                last_seen, last = track["seen"][-1]
+                off = abs(middle - last - guess * (seen - last_seen))
+                if off < (1.2 * half + 0.018 * guess if self.speed else 5 * half) and middle > last - 2 and (best is None or off < best[0]):
+                    best = off, track
+            if best:
+                track = best[1]
+                free.remove(track)
+            else:
+                track = {"seen": [], "tail": [], "due": None, "up": None, "hold": False,
+                         "down": False, "done": False, "measured": False}
+                tracks.append(track)
+            track["seen"].append((seen, middle))
+            first_seen, first = track["seen"][0]
+            if middle - first > 0.12 * h / unit and seen > first_seen:
+                points = track["seen"]  # best straight line through everything seen of it
+                when = sum(point[0] for point in points) / len(points)
+                where = sum(point[1] for point in points) / len(points)
+                pace = (sum((a - when) * (b - where) for a, b in points)
+                        / sum((a - when) ** 2 for a, _ in points))
+                if middle - first > 0.25 * h / unit:
+                    if not track["measured"]:
+                        track["measured"] = True
+                        self.paces.append(pace)
+                    elif track is self.newest:
+                        self.paces[-1] = pace
+                    self.newest = track
+                    recent = sorted(self.paces[-25:])
+                    self.speed = recent[len(recent) // 2]
+                pace = self.speed or pace
+            else:
+                pace = self.speed
+            if pace:
+                dues = sorted(when + (target - place) / pace for when, place in track["seen"][-9:])
+                track["due"] = dues[len(dues) // 2]
+            body = next((run for run in whole if run[0] <= start < run[1]), None)
+            if body and body[0] < start - 0.5 * half:
+                track["hold"] = True
+                self.tail(track, seen, body[0], target, half)
+        for track in tracks:  # holds whose head has already passed
+            if track["down"] and track["hold"] and not track["done"]:
+                body = next((run for run in whole if run[1] > target - 1.6 * half and run[0] < target - half
+                             and run[1] - run[0] > 0.4 * half), None)
+                if body:
+                    self.tail(track, seen, body[0], target, half)
+        for track in list(tracks):
+            if seen - track["seen"][-1][0] > 0.6 and (track["done"] or not track["down"]):
+                tracks.remove(track)
+
+    def tail(self, track, seen, start, target, half):
+        if start < 3 or not self.speed:
+            return  # the end isn't on screen yet
+        track["tail"].append(seen + (target - start - 0.5 * half) / self.speed)
+        last = sorted(track["tail"][-7:])
+        track["up"] = last[len(last) // 2]
+
+    def play(self, run, area):
+        self.tracks, self.paces, self.notes = [[], [], [], []], [], 0
+        self.newest = None
+        self.speed = None  # every song can scroll at its own speed
+        stop = threading.Event()
+        presser = threading.Thread(target=self.press, args=(stop,), daemon=True)
+        before = sys.getswitchinterval()
+        sys.setswitchinterval(0.0005)
+        presser.start()
+        h, alive = area[3], time.monotonic()
+        try:
+            while run._active():
+                seen, lanes, unit = self.picture(area)
+                for lane, line in enumerate(lanes):
+                    self.watch(seen, line, lane, unit, h)
+                spots = [int((self.TARGET + side * self.SIZE - self.TOP) * h / unit) for side in (-1, 1)]
+                if sum(any(max(line[spot - 5:spot + 6], default=0) > 120 for spot in spots) for line in lanes) >= 3:
+                    alive = time.monotonic()
+                elif time.monotonic() - alive > 3:
+                    return True
+                run.say(f"playing, {self.notes} notes")
+                time.sleep(0.001)
+        finally:
+            stop.set()
+            presser.join(1)
+            sys.setswitchinterval(before)
+        return False
+
+    def cycle(self, run):
+        """One step. True if a song was played."""
+        area = roblox_area()
+        if not area:
+            run._sleep(0.5)
+            return False
+        x, y, w, h = area
+
+        def click(across, down):
+            click_at(x + round(w / 2 + across * h), y + round(down * h))
+            time.sleep(0.1)
+            mouse_move(x + round(w / 2), y + round(0.96 * h))  # don't cover any button
+        button = self.button(area)
+        if button == "choose":
+            run.say("choosing the song again")
+            click(0.3705, 0.4355)
+            run._sleep(1.5)
+        elif button == "solo":
+            run.say("starting the song")
+            click(0.3705, 0.8304)
+            end = time.monotonic() + 25
+            while run._active() and time.monotonic() < end:
+                if self.board(area):
+                    return self.play(run, area)
+                run._sleep(0.2)
+        elif button == "other":
+            run.say("another player joined, so waiting. It only plays solo")
+            run._sleep(1)
+        elif self.stats_open(area):
+            click(0.4204, 0.324)
+            run._sleep(1.5)
+        elif time.monotonic() > self.next_ready:
+            run.say("getting ready")
+            key_event("e", True)
+            try:
+                run._sleep(1)
+            finally:
+                key_event("e", False)
+            self.next_ready = time.monotonic() + 6
+        else:
+            run._sleep(0.3)
+        return False
+
+
 class FischMacro:
     """Cast, shake, reel, repeat. Only looks at the screen and presses keys and the mouse."""
     # Where the reel bar sits, as fractions of the game picture.
@@ -2204,6 +2473,7 @@ class App(tk.Tk):
         self.build_fisch(middle)
         self.build_gpo(middle)
         self.build_fruit(middle)
+        self.build_funky(middle)
         self.build_home()
         self.build_chooser()
 
@@ -2225,6 +2495,7 @@ class App(tk.Tk):
         self.fisch = dict(FISCH_DEFAULTS)
         self.gpo = dict(GPO_DEFAULTS)
         self.fruit = dict(FRUIT_DEFAULTS)
+        self.funky = dict(FUNKY_DEFAULTS)
         self.stay_active = True
         self.links, self.autostart = {}, True  # links: Roblox game id -> name in the list
         try:
@@ -2241,6 +2512,8 @@ class App(tk.Tk):
                                  if key in GPO_DEFAULTS})
                 self.fruit.update({key: str(value) for key, value in data.get("fruit", {}).items()
                                    if key in FRUIT_DEFAULTS})
+                self.funky.update({key: str(value) for key, value in data.get("funky", {}).items()
+                                   if key in FUNKY_DEFAULTS})
             else:
                 games = data  # file from the first version
             # Older versions added every game that was played. Remove those, unless steps were written.
@@ -2266,6 +2539,7 @@ class App(tk.Tk):
                 json.dump({"games": self.games, "links": self.links,
                            "fisch": self.fisch_settings(), "gpo": self.gpo_settings(),
                            "fruit": self.fruit_settings(),
+                           "funky": {"early": self.funky_early.get()},
                            "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
@@ -2331,6 +2605,8 @@ class App(tk.Tk):
             self.links[game_id] = GPO
         elif re.search(r"fruit battlegrounds", name, re.IGNORECASE):
             self.links[game_id] = FRUIT
+        elif re.search(r"funky friday", name, re.IGNORECASE):
+            self.links[game_id] = FUNKY
         elif name in self.games:
             self.links[game_id] = name
         known = self.links.get(game_id)
@@ -2473,6 +2749,7 @@ class App(tk.Tk):
         self.game_list.delete(*self.game_list.get_children())
         for index, name in enumerate(self.games):
             detail = ("Playing now" if name == playing else "Auto-moves" if name == FRUIT else
+                      "Auto-play (solo)" if name == FUNKY else
                       "Auto-fishing" if name in BUILT_IN else "Your own steps")
             self.game_list.insert("", "end", iid=str(index), text=name, values=(detail,),
                                   tags=("playing",) if name == playing else ())
@@ -2573,10 +2850,28 @@ class App(tk.Tk):
         self.steps["state"] = "normal"
         self.steps.delete("1.0", "end")
         self.steps.insert("1.0", self.games[self.current])
-        for panel in (self.steps_panel, self.fisch_panel, self.gpo_panel, self.fruit_panel):
+        for panel in (self.steps_panel, self.fisch_panel, self.gpo_panel, self.fruit_panel,
+                      self.funky_panel):
             panel.pack_forget()
-        {FISCH: self.fisch_panel, GPO: self.gpo_panel, FRUIT: self.fruit_panel}.get(
+        {FISCH: self.fisch_panel, GPO: self.gpo_panel, FRUIT: self.fruit_panel,
+         FUNKY: self.funky_panel}.get(
             self.current, self.steps_panel).pack(fill="both", expand=True)
+
+    def build_funky(self, parent):
+        self.funky_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
+        panel.columnconfigure(1, weight=1)
+        self.funky_early = tk.StringVar(value=self.funky["early"])
+        ttk.Label(panel, text="Press early (ms)", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 14))
+        self.funky_entry = ttk.Entry(panel, width=8, justify="center", textvariable=self.funky_early)
+        self.funky_entry.grid(row=0, column=1, sticky="w", pady=3)
+        ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
+            "Plays songs by itself, in solo mode only. It waits if another player joins you.\n\n"
+            "1.  Stand on a stage and pick a 4 key song\n"
+            "2.  Turn off SV charts and Modcharts on the right\n"
+            "3.  Press Start. It plays that song again and again\n\n"
+            "Uses the keys A S W D, and arrows coming down in the middle of the screen. If the stats show "
+            "a Mean MS that isn't close to 0, change Press early a little.")).grid(
+                row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
 
     def fruit_settings(self):
         return {"moves": self.fruit_moves.get(), "switch": self.fruit_switch.get()}
@@ -2762,6 +3057,8 @@ class App(tk.Tk):
                 job = GpoMacro(self.gpo_settings())
             elif self.current == FRUIT:
                 job = FruitMacro(self.fruit_settings())
+            elif self.current == FUNKY:
+                job = FunkyMacro({"early": self.funky_early.get()})
             elif self.current == FISCH:
                 job = FischMacro(self.fisch_settings())
             else:
@@ -2834,7 +3131,7 @@ class App(tk.Tk):
         self.steps["state"] = usual
         second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
         for widget in (self.picker, self.delete_button, *self.pick_buttons.values(),
-                       *self.gpo_buttons.values(), *self.gpo_entries, self.fruit_entry,
+                       *self.gpo_buttons.values(), *self.gpo_entries, self.fruit_entry, self.funky_entry,
                        *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
