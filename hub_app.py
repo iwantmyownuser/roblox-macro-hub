@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 38
+VERSION = 39
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -2110,7 +2110,8 @@ class FunkyMacro:
         edges = [view.at(w / 2 + x * h, y * h) for x in (0.222, 0.235, 0.507, 0.52) for y in (0.818, 0.843)]
         if all(max(e) - min(e) < 12 and 70 < e[0] < 150 for e in edges):
             return "choose"
-        if not all(g > 180 and 70 < r < 170 and 80 < b < 180 for r, g, b in edges):
+        # Green, and a darker green while the mouse is on it.
+        if not all(g > 130 and 40 < r < 170 and 50 < b < 180 and g - max(r, b) > 45 for r, g, b in edges):
             return None
         off = 0
         for line in range(8):
@@ -3337,11 +3338,10 @@ class App(tk.Tk):
                         onvalue="yes", offvalue="no", style="Card.TCheckbutton").grid(
                             row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
-            "Plays songs by itself, in solo mode only.\n\n"
-            "\"The one I pick in the game\": it waits until you start a song on a stage, plays it, then waits "
-            "for the next one.\n\n"
-            "Any other song: it picks and repeats that song by itself once you're on a stage.\n\n"
-            "4 key songs only, with SV charts and Modcharts turned off.\n\n"
+            "\"The one I pick in the game\": start a solo song on a stage and it plays it, then waits for "
+            "the next one.\n\n"
+            "Any other song: it picks and repeats that song by itself.\n\n"
+            "Solo mode and 4 key songs only, with SV charts and Modcharts off.\n\n"
             "Uses the keys A S W D, and arrows coming down in the middle of the screen.")).grid(
                 row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
 
