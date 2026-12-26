@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import plistlib
+import random
 import re
 import socket
 import struct
@@ -25,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 13
+VERSION = 14
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -958,7 +959,6 @@ GPO_RODS = {  # from public GPO guides (December 2026)
 GPO_BAITS = {"Common Fishing Bait": "", "Rare Fishing Bait": "", "Legendary Fishing Bait": ""}
 GPO_DEFAULTS = {"rod": "Common Fishing Rod", "bait": "Common Fishing Bait", "slot": "3",
                 "buy": "yes", "amount": "50"}
-BUILT_IN = (FISCH, GPO)  # games with their own page instead of typed steps
 
 
 class GpoMacro:
@@ -1244,6 +1244,248 @@ class GpoMacro:
         run.say("got it" if caught else "it got away")
         run._sleep(3)
         return caught
+
+
+# ----------------------------------------------------- Fruit Battlegrounds
+FRUIT = "Fruit Battlegrounds"
+FRUIT_DEFAULTS = {"moves": "1234"}
+BUILT_IN = (FISCH, GPO, FRUIT)  # games with their own page instead of typed steps
+
+
+class Picture:
+    """Part of the game, read by position on the game picture instead of by pixel."""
+
+    def __init__(self, area, left, top, right, bottom):
+        x, y, w, h = area
+        self.x, self.y = x + round(left), y + round(top)
+        wide, tall = max(2, round(right - left)), max(2, round(bottom - top))
+        self.data, self.width, self.height, self.row = grab(self.x, self.y, wide, tall)
+        self.scale = self.width / wide
+        self.left, self.top = round(left), round(top)
+
+    def at(self, x, y):
+        """Red, green, blue."""
+        column = min(max(int((x - self.left) * self.scale), 0), self.width - 1)
+        line = min(max(int((y - self.top) * self.scale), 0), self.height - 1)
+        spot = line * self.row + column * 4
+        blue, green, red = self.data[spot:spot + 3]
+        return red, green, blue
+
+
+class FruitMacro:
+    """Press Play in the lobby, walk out of the safe zone, use every move that's ready. Repeat."""
+    unit = "moves used"
+    AIM = (0.583, 0.43)  # where moves are aimed. In the lobby there's no button here.
+
+    def __init__(self, settings):
+        self.moves = [int(key) for key in dict.fromkeys(re.sub(r"[\s,]", "", settings["moves"]))
+                      if key in "123456789"]
+        if not self.moves or re.search(r"[^1-9\s,]", settings["moves"]):
+            raise ValueError("Moves must be the numbers of your moves, like 1234.")
+        self.deaths, self.playing = 0, False
+        self.turn = 0  # which move to try next
+        self.rest = {}  # move -> don't try before this time
+        self.misses = {}
+
+    # ---- looking
+    @staticmethod
+    def play_button(area):
+        """Middle of the lobby's Play button, or None. Never any other button."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 - 0.13 * h, 0.4 * h, w / 2 + 0.13 * h, h)
+        for beside in (0.095, 0.075, 0.055):  # buttons can be smaller in other window shapes
+            runs = []
+            for step in range(int(0.4 * h), int(h)):
+                r, g, b = view.at(w / 2 - beside * h, step)
+                if b > 85 and b - r > 40 and b - g > 50 and r > g and g < 80:
+                    if runs and step - runs[-1][1] <= 3:
+                        runs[-1][1] = step
+                    else:
+                        runs.append([step, step])
+            middles = [(top + bottom) / 2 for top, bottom in runs if bottom - top > 0.02 * h]
+            if len(middles) < 4:
+                continue
+            gaps = [low - high for high, low in zip(middles, middles[1:])]
+            gap = sorted(gaps)[len(gaps) // 2]
+            if any(abs(one - gap) > 0.12 * gap for one in gaps):
+                continue
+            # "PLAY" is much shorter than every other button's text.
+            for middle in middles:
+                bright = [x for x in range(int(w / 2 - beside * h), int(w / 2 + beside * h))
+                          if any(min(view.at(x, middle + up * gap)) > 180 for up in (-0.08, -0.04, 0, 0.04, 0.08))]
+                if bright and 0.5 < (bright[-1] - bright[0]) / gap < 1.2 and middle == middles[0]:
+                    return w / 2, middle
+        return None
+
+    @staticmethod
+    def in_safe_zone(area):
+        """The green IN SAFEZONE text is showing."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 - 0.09 * h, 0.785 * h, w / 2 + 0.09 * h, 0.835 * h)
+        green = total = 0
+        for y in range(view.top, view.top + int(0.05 * h), 2):
+            for x in range(view.left, view.left + int(0.18 * h), 2):
+                r, g, b = view.at(x, y)
+                total += 1
+                green += g > 190 and g - r > 60 and g - b > 40
+        return green > 0.04 * total
+
+    def bar(self, area):
+        """The move bar: [(cooling down, brightness)] for each move, or None if it isn't showing."""
+        _, _, w, h = area
+        view = Picture(area, w / 2 - 0.36 * h, 0.85 * h, w / 2 + 0.36 * h, h)
+        for size in dict.fromkeys((round(0.0755 * h, 2), round(0.0473 * w, 2))):
+            top, pitch = h * 0.994 - size, size * 1.034
+
+            def marked(left):  # the white key number with its black shadow
+                spots = [view.at(left + size * x / 100, top + size * y / 100)
+                         for x in range(8, 36, 2) for y in range(10, 38, 2)]
+                return any(min(s) > 190 for s in spots) and any(max(s) < 45 for s in spots)
+            for count in range(9, 1, -1):
+                lefts = [w / 2 + (index - count / 2) * pitch + (pitch - size) / 2 for index in range(count)]
+                if lefts[0] < w / 2 - 0.36 * h or not all(map(marked, lefts)):
+                    continue
+                return [(self.cooling(view, left, top, size),
+                         sum(sum(view.at(left + size * x / 100, top + size * y / 100))
+                             for x in range(45, 90, 5) for y in range(13, 24, 3)) / 108) for left in lefts]
+        return None
+
+    @staticmethod
+    def cooling(view, left, top, size):
+        """A move that isn't ready has a yellow line around it, which shrinks as it cools down."""
+        yellow = 0
+        for step in range(8, 93, 3):
+            for sides in (((x, step) for x in range(4, 11)), ((x, step) for x in range(89, 97)),
+                          ((step, y) for y in range(3, 11)), ((step, y) for y in range(89, 97))):
+                yellow += any(r > 150 and g > 135 and 0 <= r - g < 45 and g - b > 32 for r, g, b in (
+                    view.at(left + size * x / 100, top + size * y / 100) for x, y in sides))
+        return yellow > 2
+
+    @staticmethod
+    def selected(bar, move):
+        lights = sorted(light for _, light in bar)
+        return bar[move - 1][1] > lights[(len(lights) - 1) // 2] + 22
+
+    @staticmethod
+    def scenery(area):
+        """A few pixels from both sides, to tell if walking still changes the view."""
+        _, _, w, h = area
+        spots = []
+        for left in (0.12, 0.66):
+            view = Picture(area, left * w, 0.25 * h, (left + 0.22) * w, 0.7 * h)
+            spots += [view.at((left + 0.011 * x) * w, (0.25 + 0.03 * y) * h)
+                      for x in range(20) for y in range(15)]
+        return spots
+
+    # ---- doing
+    @staticmethod
+    def tap(key, hold=0.06):
+        key_event(key, True)
+        try:
+            time.sleep(hold)
+        finally:
+            key_event(key, False)
+
+    def walk_out(self, run, area):
+        """Hold W. Jump and turn when a wall is in the way."""
+        run.say("walking out of the safe zone")
+        gone, turned, stuck, before = None, time.monotonic(), 0, self.scenery(area)
+        key_event("w", True)
+        try:
+            while run._active():
+                run._sleep(0.4)
+                now = time.monotonic()
+                if self.in_safe_zone(area):
+                    gone = None
+                elif not self.bar(area):
+                    return  # died, or back in the lobby
+                elif gone is None:
+                    gone = now
+                elif now - gone > 2.5:  # a bit further, so it isn't at the edge
+                    return
+                after = self.scenery(area)
+                change = sum(abs(a - b) for one, two in zip(before, after)
+                             for a, b in zip(one, two)) / (3 * len(after))
+                before = after
+                stuck = stuck + 1 if change < 4 else 0
+                if stuck == 1:
+                    self.tap("space")
+                elif stuck >= 3 or (gone is None and now - turned > 12):
+                    self.tap("right", random.uniform(0.3, 0.9))
+                    turned, stuck, before = time.monotonic(), 0, self.scenery(area)
+        finally:
+            key_event("w", False)
+
+    def cycle(self, run):
+        """One step. True if a move was used."""
+        area = roblox_area()
+        if not area:
+            run._sleep(0.5)
+            return False
+        bar = self.bar(area)
+        if not bar:
+            return self.lobby(run, area)
+        self.playing = True
+        if self.in_safe_zone(area):
+            self.walk_out(run, area)
+            return False
+        now = time.monotonic()
+        for index in range(len(self.moves)):
+            move = self.moves[(self.turn + index) % len(self.moves)]
+            if move <= len(bar) and not bar[move - 1][0] and self.rest.get(move, 0) <= now:
+                self.turn = (self.turn + index + 1) % len(self.moves)
+                return self.use(run, area, bar, move)
+        if min(self.moves) > len(bar):
+            raise RuntimeError(f"your fruit only has {len(bar)} moves in its bar")
+        run.say(f"waiting for a move, died {self.deaths}x")
+        run._sleep(0.2)
+        return False
+
+    def lobby(self, run, area):
+        button = self.play_button(area)
+        if not button:
+            run.say("waiting for the game")
+            run._sleep(0.4)
+            return False
+        run._sleep(0.6)  # the buttons slide in, so wait until they stay put
+        again = self.play_button(area)
+        if not again or abs(again[1] - button[1]) > 2 or not run._active():
+            return False
+        if self.playing:
+            self.deaths += 1
+            self.playing = False
+        self.rest, self.misses = {}, {}
+        run.say(f"clicking Play, died {self.deaths}x")
+        click_at(area[0] + round(again[0]), area[1] + round(again[1]))
+        run._sleep(4)
+        return False
+
+    def use(self, run, area, bar, move):
+        """Select a move and click. It worked if its yellow line shows up."""
+        run.say(f"using move {move}, died {self.deaths}x")
+        if not self.selected(bar, move):
+            self.tap(str(move))
+            run._sleep(0.3)
+            bar = self.bar(area)
+            if not bar or not self.selected(bar, move):
+                run._sleep(0.3)  # still busy with the last move
+                return False
+        if not run._active():
+            return False
+        click_at(area[0] + round(area[2] * self.AIM[0]), area[1] + round(area[3] * self.AIM[1]))
+        end = time.monotonic() + 8
+        while run._active() and time.monotonic() < end:
+            run._sleep(0.2)
+            bar = self.bar(area)
+            if bar and move <= len(bar) and bar[move - 1][0]:
+                self.misses[move] = 0
+                return True
+            if not bar and self.play_button(area):
+                return False
+        # Some moves only work with an enemy close by. Try those less often.
+        self.misses[move] = self.misses.get(move, 0) + 1
+        self.rest[move] = time.monotonic() + min(120, 20 * self.misses[move])
+        return False
 
 
 class FischMacro:
@@ -1659,6 +1901,7 @@ class App(tk.Tk):
         self.steps.pack(fill="both", expand=True, pady=(10, 0))
         self.build_fisch(middle)
         self.build_gpo(middle)
+        self.build_fruit(middle)
         self.build_home()
         self.build_chooser()
 
@@ -1679,6 +1922,7 @@ class App(tk.Tk):
     def load(self):
         self.fisch = dict(FISCH_DEFAULTS)
         self.gpo = dict(GPO_DEFAULTS)
+        self.fruit = dict(FRUIT_DEFAULTS)
         self.stay_active = True
         self.links, self.autostart = {}, True  # links: Roblox game id -> name in the list
         try:
@@ -1693,10 +1937,12 @@ class App(tk.Tk):
                                    if key in FISCH_DEFAULTS})
                 self.gpo.update({key: str(value) for key, value in data.get("gpo", {}).items()
                                  if key in GPO_DEFAULTS})
+                self.fruit.update({key: str(value) for key, value in data.get("fruit", {}).items()
+                                   if key in FRUIT_DEFAULTS})
             else:
                 games = data  # file from the first version
             if games:
-                return {FISCH: "", GPO: "", **{str(name): str(text) for name, text in games.items()}}
+                return {**dict.fromkeys(BUILT_IN, ""), **{str(name): str(text) for name, text in games.items()}}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError, TypeError):
@@ -1704,7 +1950,7 @@ class App(tk.Tk):
                 os.replace(SAVE_FILE, SAVE_FILE + ".broken")  # keep it, don't overwrite it
             except OSError:
                 pass
-        return {FISCH: "", GPO: "", "Example game": EXAMPLE}
+        return {**dict.fromkeys(BUILT_IN, ""), "Example game": EXAMPLE}
 
     def save(self):
         self.games[self.current] = self.steps.get("1.0", "end-1c")
@@ -1712,6 +1958,7 @@ class App(tk.Tk):
             with open(SAVE_FILE, "w", encoding="utf-8") as file:
                 json.dump({"games": self.games, "links": self.links,
                            "fisch": self.fisch_settings(), "gpo": self.gpo_settings(),
+                           "fruit": {"moves": self.fruit_moves.get()},
                            "stay_active": self.active_box.get(),
                            "autostart": self.auto.get()}, file, indent=2)
         except OSError as error:
@@ -1771,6 +2018,8 @@ class App(tk.Tk):
             self.links[game_id] = FISCH
         elif re.search(r"grand piece online|\bgpo\b", name, re.IGNORECASE):
             self.links[game_id] = GPO
+        elif re.search(r"fruit battlegrounds", name, re.IGNORECASE):
+            self.links[game_id] = FRUIT
         known = self.links.get(game_id)
         if known in BUILT_IN and name not in BUILT_IN and name != self.current \
                 and self.games.get(name, "").strip() == BLANK.strip():
@@ -1913,7 +2162,7 @@ class App(tk.Tk):
         playing = self.links.get(self.watcher.game[0]) if self.watcher.game else None
         self.game_list.delete(*self.game_list.get_children())
         for index, name in enumerate(self.games):
-            detail = ("Playing now" if name == playing else
+            detail = ("Playing now" if name == playing else "Auto-moves" if name == FRUIT else
                       "Auto-fishing" if name in BUILT_IN else "Your own steps")
             self.game_list.insert("", "end", iid=str(index), text=name, values=(detail,),
                                   tags=("playing",) if name == playing else ())
@@ -2014,10 +2263,26 @@ class App(tk.Tk):
         self.steps["state"] = "normal"
         self.steps.delete("1.0", "end")
         self.steps.insert("1.0", self.games[self.current])
-        for panel in (self.steps_panel, self.fisch_panel, self.gpo_panel):
+        for panel in (self.steps_panel, self.fisch_panel, self.gpo_panel, self.fruit_panel):
             panel.pack_forget()
-        {FISCH: self.fisch_panel, GPO: self.gpo_panel}.get(self.current, self.steps_panel).pack(
-            fill="both", expand=True)
+        {FISCH: self.fisch_panel, GPO: self.gpo_panel, FRUIT: self.fruit_panel}.get(
+            self.current, self.steps_panel).pack(fill="both", expand=True)
+
+    def build_fruit(self, parent):
+        self.fruit_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
+        panel.columnconfigure(1, weight=1)
+        self.fruit_moves = tk.StringVar(value=self.fruit["moves"])
+        ttk.Label(panel, text="Moves to use", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 14))
+        self.fruit_entry = ttk.Entry(panel, width=10, justify="center", textvariable=self.fruit_moves)
+        self.fruit_entry.grid(row=0, column=1, sticky="w", pady=3)
+        ttk.Label(panel, style="CardMuted.TLabel", justify="left", wraplength=420, text=(
+            "Works with any fruit. It reads each move's cooldown from the screen.\n\n"
+            "\u2022  Clicks Play in the lobby\n"
+            "\u2022  Walks out of the safe zone\n"
+            "\u2022  Uses every move that's ready\n"
+            "\u2022  Clicks Play again when you die\n\n"
+            "Type the numbers of the moves you want. Leave out moves you haven't unlocked, or that "
+            "carry you far away.")).grid(row=1, column=0, columnspan=2, sticky="w", pady=(14, 0))
 
     def build_gpo(self, parent):
         self.gpo_panel = panel = ttk.Frame(parent, style="Card.TFrame", padding=14)
@@ -2176,6 +2441,8 @@ class App(tk.Tk):
         try:
             if self.current == GPO:
                 job = GpoMacro(self.gpo_settings())
+            elif self.current == FRUIT:
+                job = FruitMacro({"moves": self.fruit_moves.get()})
             elif self.current == FISCH:
                 job = FischMacro(self.fisch_settings())
             else:
@@ -2248,7 +2515,8 @@ class App(tk.Tk):
         self.steps["state"] = usual
         second = "disabled" if self.fields["enchant"].get() in SOVEREIGN else usual
         for widget in (self.picker, self.delete_button, *self.pick_buttons.values(),
-                       *self.gpo_buttons.values(), *self.gpo_entries, *self.fisch_entries):
+                       *self.gpo_buttons.values(), *self.gpo_entries, self.fruit_entry,
+                       *self.fisch_entries):
             widget["state"] = second if widget is self.pick_buttons["second"] else usual
 
     def add_click(self):
