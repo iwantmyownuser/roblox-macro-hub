@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 28
+VERSION = 29
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -274,8 +274,17 @@ elif sys.platform == "darwin":
             app.CGEventPost(0, event)
             app.CFRelease(event)
 
+    app.CGEventGetFlags.restype = ctypes.c_uint64
+    app.CGEventGetFlags.argtypes = [ctypes.c_void_p]
+    app.CGEventSetFlags.restype = None
+    app.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+
     def key_event(name, down):
-        _post(app.CGEventCreateKeyboardEvent(None, KEYS[name], down))
+        event = app.CGEventCreateKeyboardEvent(None, KEYS[name], down)
+        if event and name not in ("left", "right", "up", "down"):
+            # After an arrow key, macOS keeps "fn" on for the next keys, and fn+D starts dictation.
+            app.CGEventSetFlags(event, app.CGEventGetFlags(event) & ~0xA00000)
+        _post(event)
 
     def click_at(x, y):
         global _mouse
@@ -2105,14 +2114,13 @@ class FunkyMacro:
         run.say(f"finding {self.song}")
         click(0.158, 0.2834)
         run._sleep(0.4)
-        for key in ("right", "backspace"):  # empty the search box, starting from its end
-            for _ in range(45):
-                if not run._active():
-                    return
-                key_event(key, True)
-                time.sleep(0.006)
-                key_event(key, False)
-                time.sleep(0.012)
+        for _ in range(45):  # empty the search box, starting from its end
+            if not run._active():
+                return
+            key_event("backspace", True)
+            time.sleep(0.006)
+            key_event("backspace", False)
+            time.sleep(0.012)
         run._sleep(1.5)  # the game lags while it filters songs, and drops letters typed too fast
         pause = 0.12 + 0.08 * self.searches
         self.searches += 1
