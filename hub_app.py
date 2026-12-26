@@ -26,7 +26,7 @@ import zlib
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
-VERSION = 35
+VERSION = 36
 UPDATE_URL = "https://raw.githubusercontent.com/iwantmyownuser/roblox-macro-hub/main/"
 UPDATE_API = "https://api.github.com/repos/iwantmyownuser/roblox-macro-hub/commits/main"
 # The installed launcher (roblox_macro_hub.py) sets these. It runs this file.
@@ -1310,11 +1310,11 @@ FNF Lullaby: Safety Lullaby|Left Unchecked|Monochrome|Missingno|Mount Silver Ove
 FNF Rev-Mixed: Ballin' (Rev-Mixed)|Boxing Paradise|Disadvantage|Fight It Up|Final Destination (God Mode) (Rev-Mixed)|Final Destination (Rev-Mixed)|Fisticuffs (Rev-Mixed)|King Hit (Rev-Mixed)|Knockout (Rev-Mixed)|Light It Up (Rev-Mixed)|Matt Bounce (Rev-Mixed)|Night Of Nights (Rev-Mixed)|Power Link (Rev-Mixed)|Purgatory (Rev-Mixed)|Rejected (Rev-Mixed)|Revenge (Rev-Mixed)|Ruckus (Rev-Mixed)|Sporting (Rev-Mixed)|Tread Lightly
 FNF: 8R MIX: Bopeebo (Eighter Mix)|Cocoa (Eighter Mix)|Darnell (Eighter Mix)|Guns (Eighter Mix)|Lit-Up (Eighter Mix)|Philly-Nice (Eighter Mix)|Pico (Eighter Mix)|Tutorial (Eighter Mix)|Ugh (Eighter Mix)
 Friday Night At The Club!: Billionaire-Brawl|Bloodsucker|Cheer|Clowntown|Ego|Egoistic|Forgor|Frenzy|Goodfellas|Hallucinate|Mad|Mainframe|Meeyano|Neoteric|Odyssey|Orbit|Ouch|Phantom|Rebound|Ricochet|Rocker|Sad|Scarlet|Vampiric|Vast|Vibe
-Friday Night Fever: Milk Tea|Metamorphosis|Void|Down|Thriller|Legendary|Star Baby|Last Meow|Bazinga|Crossed|Player|Bad Nun|Makomelon|VIP|Retribution|Honey|Bunnii|Throw|Mild|Spice|Party Crasher|Girl|Chicken Sandwich|Funky|Hallow|Portrait|Soul|Hardships|Space Demon|Farmed|C354r|Run
+Friday Night Fever: Bad Nun|Bazinga|C354r|Chicken Sandwich|Crossed|Down|Farmed|Funky|Girl|Hallow|Hardships|Honey|Last Meow|Makomelon|Metamorphosis|Mild|Milk Tea|Party Crasher|Player|Portrait|Retribution|Run|Soul|Space Demons|Spice|Star Baby|Throw|Void
 Friday Night Foundation: Captivated|Decaying|Me|My World|Terminated|Vivicetion
 Friday Night Madness: Magnified: Agency|Champion|Consternation
 Friday Night Mashup: Ardyssey|Autumn|Breakdown|Contemplating Space|Corruption|Corruption (B-Side)|Dread|Fear|Leaf Decay
-Friday Night Trepidation: Sleeping Tragedies|Endless Sleep|Endless Nightmare|Tall Figure|Slender|Sight|Champion Battle|Uncertain Demise|Lost Soul|Dream This Guy|Epic Rap Battle|Trespasser|No Head Red|Lullaby|Beyond Death
+Friday Night Trepidation: Dreams|Sweet Dreams Are Made Of Screams|Sleeping Tragedies|Endless Sleep|Endless Nightmare|Tall Figure|Slender|Sight|Champion Battle|Uncertain Demise|Lost Soul|Dream This Guy|Epic Rap Battle|Trespasser|No Head Red|Lullaby|Beyond Death
 Funk! Miss Nagatoro: Toyboy
 Funkdela Catalogue: Grace|Think|Scary Night|Distraught|Gift|Th0nk
 Funkin' At Freddy's: Celebrate|Follow Me|Midnight|You Can't|Nightmare|Just a Theory|Umbra|Fourth Wall|Fazbear
@@ -1397,7 +1397,7 @@ The Nefarious Mr. Barnacle: NEFARIOUS
 The R3take Collection: Hes Red!|I'm Wing Gaster!|Thats Not Red!?|Unemployed
 The Trollge Files: Philophobia|Sadness|Rage|Incident|Redemption|Pteromerhanophobia|Technophobia|Glossophobia|Dystychiphobia|My Dear|Athazagoraphobia|Your Mom|Daisuki
 The X Event: Overwrite|Inking Mistake|Relighted
-Touhou: Lunar Clock|Night of Nights|Bad Apple|Reisen's Theme|Koishi's Theme|Rumia's Theme|Shinmyoumaru's Theme|Cirno's Theme|Marisa's Theme|Miko's Theme|Mokou's Theme|Nitori's Theme|Aya's Theme|Flandre's Theme|Nue's Theme|Dream Battle|Remilia's Theme|Suwako's Theme|Yoshika's Theme|Utsuho Reiuji's Theme|Yukari's Theme|Youmu's Theme|Okina's Theme|Odoru Mizushibuki|The Sea Where One's Home Planet Reflects|Junko's Theme|Suika's Theme
+Touhou: Lunar Clock|Night of Nights|Bad Apple|Reisen's Theme|Koishi's Theme|Rumia's Theme|Shinmyoumaru's Theme|Cirno's Theme|Marisa's Theme|Miko's Theme|Mokou's Theme|Nitori's Theme|Aya's Theme|Aya's Theme - Wind God Girl (SWR Version)|Flandre's Theme|Nue's Theme|Dream Battle|Remilia's Theme|Suwako's Theme|Yoshika's Theme|Utsuho Reiuji's Theme|Yukari's Theme|Youmu's Theme|Okina's Theme|Odoru Mizushibuki|The Sea Where One's Home Planet Reflects|Junko's Theme|Suika's Theme
 Tricky (Legacy): Improbable Outset|Madness|Hell Clown|Expurgation
 Tux Trouble: Chuck'z|Chuck'z (Duet)|Daemon|Daemon (Duet)|Exorcism|F.L.O.S.S|Fangs|Flame War|S.T.Y.L.E|Troublemakers|Troublemakers (Duet)|True Trolling
 Twinsomnia: Boogieman|Power Hour|Roughhouse|Sleeptalk
@@ -1474,14 +1474,15 @@ VS Ron: Ayo|Bloodshed|Trojan Virus|File Manipulation|Atelophobia|Factory Reset|T
 VS RON: Memes Forgotten: Bloodwrath|Internal Bleeding|Lost Files|Pretend
 VS Sasn: Snas
 VS Scrape (Demo): Mistake
-VS Shaggy: Eruption|Kaio-Ken|Blast|Super Saiyan|Eater|Soothing Power|Thunderstorm|Dissasembler|Astral Calamity|TALLADEGA|Big Shot
+VS Shaggy: Astral Calamity|Big Shot|Blast|Disassembler|Eater|Eruption|Kakyoin|Soothing Power|Super Swag|Talladega|Thunderstorm
+VS Shaggy: Mystery Inc Remixes: Astral Calamity (Mystery Inc Mix)|Big Shot (Matt Mix)|Blast (Mystery Inc Mix)|Dissasembler (Mystery Inc Mix)|Eruption (Mystery Inc Mix)|Final Destination (Mystery Inc Mix)|God Eater (Mystery Inc Mix)|Kaio-Ken (Mystery Inc Mix)|Power Link (Mystery Inc Mix)|Revenge (Mystery Inc Mix)|Soothing Power (Mystery Inc Mix)|Super Saiyan (Mystery Inc Mix)|Talladega (Mystery Inc Mix)|Thunderstorm (Mystery Inc Mix)|Where Are You (Mystery Inc Mix)
 VS Sketchy: Line Art|Sketched Out|Rip And Tear
 VS Slenderman: Access Denied|Engage|Play With Me|Static|Thanatophobia|Unstable
 VS Sly: Busted|Demise|Dumb|Expire|Hoodie|Minus Rematch Remix|Nightmare|Quake|Quake Remix|Rampage|Reality|Rematch|Resonance|Roger|Sly|Slyception|Sly Reel|Torment|Untitled|Wow
 VS Soup: Overflow|Souped Up
 VS Static: Buzz|Funk|Genesis|Midnight Channel|Primetime
 VS Steve: Bonk|Bos|Copper|Craft Away|Craft Away (Old)|Entity|Espionage|Fast Travel|Gapple|Iron Picks|Iron Picks (Old)|Kick|Mine|Overseen|Overseen (Old)|Retired|Suit Up|Suit Up (Old)|Tick Tock|Tick Tock (Old)|Underrated|Underrated (Old)|UOH|UOH (Old)
-VS Stickman: Sticking|Fight|Serious|Boombox|Wreath Soul|Atomixx
+VS Stickman: Sticking|Fight|Serious|Boombox|Wrath Soul|Atomixx
 VS Sunday: Valentine|Bi-Nb|Mark|Madness (Sunday Cover)
 VS Tabi: My Battle|Last Chance|Song #3
 VS Tord: Norway|Tordbot
@@ -1490,7 +1491,7 @@ VS Tree: Trunk|Warning|Revolution|Quack|Goosh|Synergy|Prom
 VS Tricky: Clowned Out: Assault|Expurgation|Hellclown|Improbable Outset|Madness|Tiky
 VS UniqueGeese: Ascend|B-Sides Fresh|Cooked|Epic|Flightless|Flock|Flock BETADCIU|GeeseTune|Homage|Little Bird|Mason Moment|Monochrome (UniqueGeese)|Neobattle
 VS Vamp: Vamp|Vamp (Pico Mix)|Vamp (Wrecked)|Violent|Violent (Pico Mix)|Violent (Wrecked)|Vivacious|Vivacious (Pico Mix)|Vivacious (Wrecked)
-VS Whitty: Definitive Edition: Lo-Fight|Overhead|Ballistic|Underground|Low-Rise|Faucet|Lo-Fight (HQ)|Overhead (HQ)|Ballistic (HQ)|Underground (HQ)|Low-Rise (HQ)|Ballistic (Beta Mix)|Ballistic (Remix)
+VS Whitty: Definitive Edition: Lo-Fight|Overhead|Ballistic|Underground|Low-Rise|Faucet|Lo-Fight (HQ)|Overhead (HQ)|Ballistic (HQ)|Underground (HQ)|Lowrise (HQ)|Hungry (HQ)|Faucet (HQ)|Ballistic (Beta Mix)|Ballistic (Remix)
 VS Zardy: Foolhardy|Bushwhack
 VS. Matt: wiik100: Banger|Banger (Classic)|Banger (st4r Mix)|Edgy (Classic)|Mat|Mat (Classic)|Sabre|Slices
 Wednesday's Disloyalty: Accelerant|Battered|Carnival in Toyland|Clubhouse|Corpse|Cravings|Dejection|Hellhole|Hunger Pangs|Last Day|Needle Mouse|Phantasm|Spring March|Sunsets|Unknown Defeat|Unknown Suffering|Untold Loneliness|Versiculus Iratus|Vesania|Wistfulness
